@@ -6,6 +6,9 @@ import KnowledgeReviewPanel from './KnowledgeReviewPanel'
 import EvidenceLocation, { type Evidence } from './EvidenceLocation'
 import CalendarPanel from './CalendarPanel'
 import './unsaved.css'
+import { Wordmark, Welcome } from './Experience'
+import { PersonalVisit } from './VisitPlan'
+import ImportQueue from './ImportQueue'
 
 type Issue = { code: string; message: string; line?: number; quote?: string; indicator_code?: string }
 type Indicator = {
@@ -184,9 +187,17 @@ export default function App() {
   const [error, setError] = useState('')
   const [failedRefresh, setFailedRefresh] = useState<{ message: string; run: () => Promise<void> } | null>(null)
   const agentInputRevision = useRef(0)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [menuOpen,setMenuOpen] = useState(false)
+  const [visitTab,setVisitTab] = useState<'sheet'|'ask'>('sheet')
+  const returnView = useRef<View>('overview')
+  useEffect(() => {
+    setMenuOpen(false)
+    window.scrollTo(0,0)
+  }, [view])
   const errorRef = useRef<HTMLDivElement>(null)
   const profile = account?.profile_id || ''
+  const currentProfile = useRef(profile)
+  currentProfile.current = profile
 
   useEffect(() => { if (error) errorRef.current?.focus() }, [error])
 
@@ -324,7 +335,7 @@ export default function App() {
 
   async function refreshUploads() {
     const result = await api<{ uploads: ReportUpload[] }>('/api/profiles/' + encodeURIComponent(profile) + '/uploads?status=all')
-    setUploads(result.uploads)
+    if (profile === currentProfile.current) setUploads(result.uploads)
   }
 
   async function refreshAfterSuccess(run: () => Promise<void>, failureMessage = '已保存，列表更新失败。') {
@@ -351,6 +362,7 @@ export default function App() {
   }
 
   function openReport(reportId: string, evidence?: Evidence) {
+    if (view !== 'imaging') returnView.current = view
     if (reportDetail?.report_id !== reportId) setReportDetail(null)
     setSelectedImagingReport(reportId); setSelectedEvidence(evidence || null); setView('imaging')
   }
@@ -361,7 +373,7 @@ export default function App() {
     try {
       const result = await api<Draft>('/api/drafts/' + encodeURIComponent(item.token) + (item.archived_at ? '/restore' : '/archive'), { method: 'POST' })
       if (draft?.token === item.token) {
-        if (result.archived_at) { setDraft(null); setReportText(''); setSourceId(newSourceId()); setSourceOpen(false); setIsImage(false); setOcrReviewed(false) }
+        if (result.archived_at) { setExtractionConsent(false); setDraft(null); setReportText(''); setSourceId(newSourceId()); setSourceOpen(false); setIsImage(false); setOcrReviewed(false) }
         else setDraft(result)
       }
       setMessage(result.archived_at ? '草稿已归档，原件和文字仍保留，可随时恢复。' : '草稿已恢复，可以继续核对。')
@@ -379,6 +391,7 @@ export default function App() {
       setIsImage(result.input_kind === 'image' || result.input_kind === 'pdf'); setOcrReviewed(Boolean(result.ocr_reviewed))
       setExtractionConsent(false); setSourceOpen(true); setView('reports')
       setMessage('已打开保存的原件和待核对内容。')
+      requestAnimationFrame(()=>document.querySelector('.source-fields')?.scrollIntoView({block:'start'}))
     } catch (reason) { setError((reason as Error).message) }
     finally { setBusy(false) }
   }
@@ -474,23 +487,6 @@ export default function App() {
     finally { setBusy(false) }
   }
 
-  async function uploadFile(file: File, discardApproved = false) {
-    if (!mayDiscardEdits(() => void uploadFile(file, true), discardApproved)) return
-    if (!profile) { setError('请先填写档案 ID'); return }
-    setBusy(true); setError(''); setMessage('')
-    try {
-      const form = new FormData()
-      form.append('profile_id', profile); form.append('file', file)
-      const result = await api<Draft>(file.name.toLowerCase().endsWith('.pdf') ? '/api/drafts/pdf' : '/api/drafts/image', { method: 'POST', body: form })
-      setDraft(result); setReportText(result.report_text || '')
-      setSourceId(result.source_id || `image:${result.image_sha256 || file.name}`)
-      setIsImage(true); setOcrReviewed(false); setSourceOpen(true); setView('reports')
-      setMessage(result.processing_error ? '原件已保存，请根据识别提示继续核对或补充原文。' : '原件与识别文字已保存。请对照原件核对文字，再生成预览。')
-      await refreshAfterSuccess(refreshUploads)
-    } catch (reason) { setError((reason as Error).message) }
-    finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
-  }
-
   async function previewReport() {
     if (!profile || !reportText.trim() || !sourceId.trim()) { setError('请填写报告文本和来源 ID。'); setSourceOpen(true); return }
     if (isImage && !ocrReviewed) { setError('请先核对 OCR 文字并勾选“已核对”。'); setSourceOpen(true); return }
@@ -518,8 +514,8 @@ export default function App() {
       if (result.status !== 'confirmed' && !result.confirmed) throw new Error(`确认未完成：${result.status}`)
       setMessage('报告已确认并保存到当前档案。明示复诊计划可在健康日历中核对安排。')
       setDraft(null); setReportText(''); setSourceId(newSourceId()); setSourceOpen(false)
-      setOcrReviewed(false); setIsImage(false)
-      setView('overview')
+      setOcrReviewed(false); setIsImage(false); setExtractionConsent(false)
+      setView(uploads.some(item => !item.archived_at && item.token !== draft.token && item.processing_status !== 'confirmed') ? 'reports' : 'overview')
       await refreshAfterSuccess(async () => { await Promise.all([refreshHistory(), refreshUploads()]) })
     } catch (reason) { setError((reason as Error).message) }
     finally { setBusy(false) }
@@ -528,7 +524,7 @@ export default function App() {
   function startNew(discardApproved = false) {
     if (!mayDiscardEdits(() => startNew(true), discardApproved)) return
     setDraft(null); setReportText(''); setSourceId(newSourceId()); setSourceOpen(false)
-    setIsImage(false); setOcrReviewed(false); setError(''); setMessage(''); setView('reports')
+    setExtractionConsent(false); setIsImage(false); setOcrReviewed(false); setError(''); setMessage(''); setView('reports')
   }
 
   async function submitAuth() {
@@ -548,24 +544,28 @@ export default function App() {
     setBusy(true); setError('')
     try {
       await api<{ logged_out: boolean }>('/api/auth/logout', { method: 'POST' })
-      csrfToken = ''; setAccount(null); setAuthPassword(''); setExtractionConsent(false); setAnswerConsent(false); setView('overview')
+      csrfToken = ''; setAccount(null); setAuthMode('login'); setAuthUsername(''); setAuthPassword('')
+      setExtractionConsent(false); setAnswerConsent(false); setView('overview')
     } catch (reason) { setError((reason as Error).message) }
     finally { setBusy(false) }
   }
 
   if (!authReady) return <div className="auth-shell"><div className="auth-card">正在加载 HealthVault…</div></div>
-  if (!account) return <div className="auth-shell"><div className="auth-card"><span className="eyebrow">个人健康档案</span><h1>HealthVault</h1><p>登录后查看自己的报告、原始文件与持续对话。</p>
+  if (!account) return <Welcome><section className="auth-card">
+    <span className="hv-kicker">个人空间</span>
+    <h2>{authMode==='login'?'登录 HealthVault':'创建个人档案'}</h2>
+    <p>{authMode==='login'?'查看已保存的报告、复查安排和历史对话。':'新账户将使用独立的空白档案。'}</p>
     {error && <div className="notice error" role="alert" tabIndex={-1} ref={errorRef}>{error}</div>}
     <form onSubmit={event => { event.preventDefault(); void submitAuth() }}>
-      <label className="field-label">用户名<input autoComplete="username" value={authUsername} onChange={event => setAuthUsername(event.target.value)} minLength={3} maxLength={40} required/></label>
-      <label className="field-label">密码<input type="password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={authPassword} onChange={event => setAuthPassword(event.target.value)} minLength={authMode === 'register' ? 12 : 1} maxLength={128} required/></label>
+      <label className="field-label">用户名<input placeholder="3 至 40 个字符" autoComplete="username" value={authUsername} onChange={event => setAuthUsername(event.target.value)} minLength={3} maxLength={40} required/></label>
+      <label className="field-label">密码<input type="password" placeholder={authMode === 'login' ? '请输入密码' : '至少 12 个字符'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={authPassword} onChange={event => setAuthPassword(event.target.value)} minLength={authMode === 'register' ? 12 : 1} maxLength={128} required/></label>
       <button type="submit" className="primary-button" disabled={busy}>{busy ? '请稍候…' : authMode === 'login' ? '登录' : '创建账户'}</button>
     </form>
     <button type="button" className="text-button auth-switch" disabled={busy} onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setError('') }}>{authMode === 'login' ? '没有账户？创建账户' : '已有账户？登录'}</button>
-    <p className="auth-note">账户之间的数据独立保存。创建账户后需要重新导入属于自己的报告。</p>
-  </div></div>
+    <p className="auth-note">档案保存在本机。模型辅助功能需单独同意。</p>
+  </section></Welcome>
 
-  const pageTitle = { overview: '健康概览', reports: '添加与核对报告', trends: '指标趋势', imaging: '报告原件', knowledge: '健康知识', visit: '就诊准备', agent: '健康助手', skills: '助手学习设置', calendar: '健康日历' }[view]
+  const pageTitle = { overview: '健康概览', reports: '添加与核对报告', trends: '指标趋势', imaging: '报告原件', knowledge: '健康知识', visit: '复诊准备', agent: '健康助手', skills: '助手学习设置', calendar: '健康日历' }[view]
   const technicalError = /(?:Error|Exception|Traceback|HTTP|status_code|invalid_|failed_|协议|结构无法核验|Agent 调用)/i.test(error)
 
   return <div className="app-shell">
@@ -579,13 +579,14 @@ export default function App() {
     </dialog>
     <aside className="sidebar">
       <a className="brand" href="#overview" onClick={event => { event.preventDefault(); setView('overview') }} aria-label="HealthVault 首页">
-        <span className="brand-mark"><span /></span><span>Health<span className="brand-accent">Vault</span><small>个人健康档案</small></span>
+        <Wordmark/>
       </a>
+      <button className="hv-menu" type="button" aria-controls="hv-nav" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>{menuOpen?'收起导航':'菜单'} <Icon name={menuOpen?'check':'plus'} size={18}/></button>
       <div className="sidebar-label">我的健康</div>
-      <nav aria-label="主导航" className="nav-list">
+      <nav id="hv-nav" aria-label="主导航" className={'nav-list'+(menuOpen?' hv-open':'')} onClick={()=>setMenuOpen(false)}>
         {([
-          ['overview', 'home', '概览'], ['reports', 'file', '报告核对'], ['trends', 'trend', '指标趋势'],
-          ['agent', 'spark', '健康助手'], ['visit', 'visit', '就诊准备'], ['calendar', 'calendar', '健康日历'], ['imaging', 'file', '报告原件'], ['knowledge', 'book', '健康知识'],
+          ['overview', 'home', '概览'], ['reports', 'upload', '报告核对'], ['imaging', 'file', '报告原件'], ['trends', 'trend', '指标趋势'],
+          ['visit', 'visit', '复诊准备'], ['calendar', 'calendar', '健康日历'], ['agent', 'spark', '健康助手'], ['knowledge', 'book', '健康知识'],
         ] as const).map(([id, icon, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => setView(id)}><Icon name={icon}/>{label}</button>)}
         <button type="button" aria-current={view === 'skills' ? 'page' : undefined} className={view === 'skills' ? 'nav-item active' : 'nav-item'} onClick={() => setView('skills')}><Icon name="check"/>学习设置</button>
       </nav>
@@ -594,8 +595,8 @@ export default function App() {
 
     <main className="main-content">
       <header className="topbar">
-        <div><span className="eyebrow">个人健康档案</span><h1>{pageTitle}</h1></div>
-        <div className="account-control"><span>当前账户</span><strong>{account.username}</strong><button type="button" disabled={busy} onClick={() => void logout()}>退出</button></div>
+        <div><span className="eyebrow">HealthVault　/　个人档案</span><h1>{pageTitle}</h1></div>
+        <div className="account-control"><a className="hv-sample-link" href="?demo" target="_blank" rel="noopener noreferrer">体验示例 ↗</a><strong>{account.username}</strong><button type="button" disabled={busy} onClick={() => void logout()}>退出</button></div>
       </header>
       {error && <div className="notice error" role="alert" tabIndex={-1} ref={errorRef}><Icon name="alert" size={18}/><div>{technicalError ? <><strong>这次处理未能完成</strong><p>请稍后重试。你输入的内容仍保留在页面中。</p><details><summary>查看错误详情</summary><p>{error}</p></details></> : error}</div><button type="button" onClick={() => setError('')} aria-label="关闭错误">×</button></div>}
       {busy && <div className="operation-progress" role="status"><span className="progress-dot"/>正在处理，请保留当前页面。完成后会显示结果。</div>}
@@ -603,25 +604,28 @@ export default function App() {
       {failedRefresh && <div className="notice refresh-warning" role="status"><Icon name="alert" size={18}/>{failedRefresh.message}<button type="button" className="subtle-button" disabled={busy} onClick={() => void retryRefresh()}>刷新列表</button></div>}
       {view === 'skills' && <><PersonalSkillPanel request={api}/>{account.is_admin && <details className="admin-settings"><summary>管理共享经验与知识来源</summary><SharedExperiencePanel request={api}/><SkillReviewPanel request={api}/><KnowledgeReviewPanel request={api}/></details>}</>}
       {view === 'calendar' && <CalendarPanel key={profile} profile={profile} request={api} onOpenReport={id => openReport(id)}/>}
-      {(view === 'reports' || view === 'imaging') && uploads.length > 0 && <section className="panel pending-uploads"><div className="panel-heading"><div><span className="eyebrow">继续上次的核对</span><h2>已保存的草稿</h2><p>归档会整理列表并保留原件；清空编辑器不会删除已保存的草稿。</p></div><label className="upload-filter">显示<select value={uploadFilter} onChange={event => setUploadFilter(event.target.value)}><option value="active">全部待处理</option><option value="pending">待核对</option><option value="failed">处理失败</option><option value="archived">已归档</option></select></label></div><div className="pending-upload-list">{filteredUploads.map(item => <div className="upload-row" key={item.token}><button type="button" className="agent-task-choice" disabled={busy} onClick={() => void openUpload(item.token)}><strong>{item.image_filename || item.source_id}</strong><small>{item.archived_at ? '已归档' : item.processing_status === 'extraction_failed' ? '处理失败 · 原件已保存' : '待核对'} · {new Date(item.updated_at).toLocaleString('zh-CN')}{item.duplicate_of ? ' · 文件或文字已上传过' : ''}</small></button><button type="button" className="subtle-button" disabled={busy} onClick={() => void organizeUpload(item)}>{item.archived_at ? '恢复草稿' : '归档草稿'}</button></div>)}</div>{!filteredUploads.length && <p className="muted-empty">这个分类下没有草稿。</p>}</section>}
+      {(view === 'reports' || view === 'imaging') && uploads.length > 0 && <details className="hv-drafts"><summary>草稿与归档（{uploads.length}）</summary><section className="panel pending-uploads"><div className="panel-heading"><div><span className="eyebrow">继续上次的核对</span><h2>报告草稿</h2><p>归档会整理列表并保留原件；清空编辑器不会删除已保存的草稿。</p></div><label className="upload-filter">显示<select value={uploadFilter} onChange={event => setUploadFilter(event.target.value)}><option value="active">全部待处理</option><option value="pending">待核对</option><option value="failed">处理失败</option><option value="archived">已归档</option></select></label></div><div className="pending-upload-list">{filteredUploads.map(item => <div className="upload-row" key={item.token}><button type="button" className="agent-task-choice" disabled={busy} onClick={() => void openUpload(item.token)}><strong>{item.image_filename || item.source_id}</strong><small>{item.archived_at ? '已归档' : item.processing_status === 'extraction_failed' ? '处理失败 · 原件已保存' : '待核对'} · {new Date(item.updated_at).toLocaleString('zh-CN')}{item.duplicate_of ? ' · 文件或文字已上传过' : ''}</small></button><button type="button" className="subtle-button" disabled={busy} onClick={() => void organizeUpload(item)}>{item.archived_at ? '恢复草稿' : '归档草稿'}</button></div>)}</div>{!filteredUploads.length && <p className="muted-empty">这个分类下没有草稿。</p>}</section></details>}
 
       {view === 'overview' && <>
-        <section className="hero-card">
-          <div><span className="hero-kicker">你的健康记录，一目了然</span><h2>{timeline.report_count ? <><span>报告已整理，</span><span>接下来想了解什么？</span></> : '从一份检查报告开始。'}</h2><p>{timeline.report_count ? '查看不同时间的指标变化，或带着整理好的问题去就诊。' : '上传报告，核对日期和数值后保存。每条记录都能找回原件。'}</p><button type="button" className="primary-button" onClick={() => timeline.report_count ? setView('agent') : startNew()}><Icon name={timeline.report_count ? 'spark' : 'plus'} size={18}/>{timeline.report_count ? '向健康助手提问' : '添加第一份报告'}</button></div>
-          <div className="hero-graphic" aria-hidden="true"><div className="graphic-ring"><span className="graphic-pulse"/></div><span className="graphic-line one"/><span className="graphic-line two"/></div>
+        <section className="hv-overview">
+          <div><span>{timeline.report_count?'已确认 '+timeline.report_count+' 份报告　/　'+timeline.indicator_count+' 条检查结果':'从原始报告开始'}</span>
+            <h2>{timeline.report_count?'整理下次复诊需要的材料':'把第一份报告放进档案'}</h2>
+            <p>{timeline.report_count?'核对历次变化和原报告中的复查计划，带着问题去见医生。':'支持图片、PDF 和文字。多份文件可以一起上传，核对后再保存。'}</p>
+            <button className="primary-button" onClick={()=>{if(timeline.report_count){setVisitTab('sheet');setView('visit')}else startNew()}}><Icon name={timeline.report_count?'visit':'plus'} size={18}/>{timeline.report_count?'打开复诊清单':'添加第一份报告'}</button>
+          </div>
+          <svg viewBox="0 0 270 190" className="hv-paper" aria-hidden="true">
+            <g transform="rotate(-13 120 105)"><rect x="42" y="21" width="132" height="157" rx="12" fill="#a8d5cb"/><path d="M42 55h132" stroke="#366f63"/></g>
+            <g transform="rotate(8 150 90)"><rect x="93" y="11" width="132" height="158" rx="12" fill="#f4fff9"/><path d="M110 35h38M110 49h89M110 60h68M110 130h95M110 143h63" stroke="#94bcaf" strokeWidth="5" strokeLinecap="round"/><path d="m110 111 29-23 22 14 42-26" stroke="#217c68" strokeWidth="4" fill="none"/><circle cx="203" cy="76" r="6" fill="#217c68"/></g>
+            <circle cx="214" cy="143" r="28" fill="#d0f5a4"/><path d="m201 143 9 9 17-20" fill="none" stroke="#165346" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
         </section>
-        <section className="next-actions" aria-label="接下来可以做什么">
-          <button type="button" onClick={() => startNew()}><Icon name="upload"/><strong>添加报告</strong><span>图片、PDF 或文字，核对后保存</span><Icon name="arrow" size={18}/></button>
-          <button type="button" onClick={() => setView('trends')}><Icon name="trend"/><strong>查看指标变化</strong><span>{series.length ? `${series.length} 项指标可比较历次结果` : '保存两次同类结果后即可比较'}</span><Icon name="arrow" size={18}/></button>
-          <button type="button" onClick={() => setView(timeline.report_count ? 'visit' : 'knowledge')}><Icon name={timeline.report_count ? 'visit' : 'book'}/><strong>{timeline.report_count ? '准备下次就诊' : '了解健康知识'}</strong><span>{timeline.report_count ? '整理关键记录和想问医生的问题' : '不上传报告也能查阅通用知识'}</span><Icon name="arrow" size={18}/></button>
-        </section>
-        <section className="metric-grid" aria-label="档案统计">
-          <div className="metric-card"><span>已确认报告</span><strong>{timeline.report_count ?? 0}</strong><small>份已核对并归档</small></div>
-          <div className="metric-card"><span>已保存的检查结果</span><strong>{timeline.indicator_count ?? 0}</strong><small>条结果可查看原报告</small></div>
-          <div className="metric-card"><span>可比较指标</span><strong>{series.length}</strong><small>项拥有多次同单位记录</small></div>
+        <section className="next-actions" aria-label="常用操作">
+          <button type="button" onClick={()=>setView('reports')}><Icon name="upload"/><strong>导入与核对</strong><span>{uploads.some(item=>!item.archived_at)?'继续查看草稿和处理进度':'单份、批量上传或粘贴文字'}</span><Icon name="arrow" size={18}/></button>
+          <button type="button" onClick={()=>setView('trends')}><Icon name="trend"/><strong>查看指标变化</strong><span>{series.length ? series.length+' 项指标可比较历次结果' : '保存两次同类结果后即可比较'}</span><Icon name="arrow" size={18}/></button>
+          <button type="button" onClick={()=>setView('agent')}><Icon name="spark"/><strong>向健康助手提问</strong><span>查看来源，继续上次对话</span><Icon name="arrow" size={18}/></button>
         </section>
         <section className="two-column">
-          <div className="panel"><div className="panel-heading"><div><span className="eyebrow">最近一次检查</span><h2>最近报告</h2></div><button type="button" className="text-button" onClick={() => setView('reports')}>查看详情 <Icon name="arrow" size={16}/></button></div>
+          <div className="panel"><div className="panel-heading"><div><span className="eyebrow">最近一次检查</span><h2>最近报告</h2></div><button type="button" className="text-button" onClick={() => latest ? openReport(latest.report_id) : setView('reports')}>查看详情 <Icon name="arrow" size={16}/></button></div>
             {latest ? <div className="recent-report"><div className="date-tile"><strong>{latest.report_date.slice(8, 10)}</strong><small>{latest.report_date.slice(0, 7)}</small></div><div><h3>{latest.facility || '检查报告'}</h3><p>{latest.report_date} · {latest.indicators.length} 项指标</p></div></div> : <EmptyState title="还没有已确认的报告" detail="添加一份报告，核对后就会显示在这里。" action={() => startNew()}/>}
           </div>
           <div className="panel"><div className="panel-heading"><div><span className="eyebrow">关键记录</span><h2>最近指标</h2></div><button type="button" className="text-button" onClick={() => setView('trends')}>查看趋势 <Icon name="arrow" size={16}/></button></div>
@@ -631,11 +635,10 @@ export default function App() {
       </>}
 
       {view === 'reports' && <div className="report-layout">
-        <section className="panel editor-panel"><div className="panel-heading"><div><span className="eyebrow">第 1 步 · 添加报告</span><h2>添加并核对报告</h2><p>上传图片或粘贴文本，确认前先检查提取结果。</p></div><button type="button" className="subtle-button" onClick={() => startNew()}>清空</button></div>
+          <section className="panel editor-panel"><div className="panel-heading"><div><span className="eyebrow">第 1 步 · 添加报告</span><h2>选择原件或粘贴文字</h2><p>可以一次上传多份，逐份核对后保存。</p></div><button type="button" className="subtle-button" onClick={() => startNew()}>清空</button></div>
           {draft?.duplicate_of && <p className="review-hint" role="status">这份文件或文字已上传过：{draft.duplicate_of.image_filename || draft.duplicate_of.source_id}。请核对草稿或已确认档案，避免重复操作。</p>}
           {draft?.archived_at && <p className="review-hint">这份草稿已归档。可在上方列表恢复后继续编辑。</p>}
-          <input ref={fileRef} type="file" accept="image/png,image/jpeg,application/pdf" hidden onChange={event => { const file = event.target.files?.[0]; if (file) void uploadFile(file) }}/>
-          <button type="button" className="upload-zone" onClick={() => fileRef.current?.click()} disabled={busy}><Icon name="upload" size={26}/><strong>上传体检或影像报告</strong><span>PDF、PNG、JPG · 自动识别后请人工核对</span></button>
+          <ImportQueue key={profile} profile={profile} request={api} uploads={uploads} onOpen={openUpload} onChanged={refreshUploads} busy={busy} editing={draft?.token}/>
           <div className="or-divider"><span>或</span></div>
           <button type="button" className="source-toggle" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}><span><strong>{isImage ? '核对原图与 OCR 文本' : reportText ? '查看或编辑报告原文' : '粘贴报告文本'}</strong><small>{reportText ? `已读取 ${reportText.length} 个字符 · ${sourceOpen ? '正在查看来源信息' : '来源信息已收起'}` : '适合直接复制报告中的文字'}</small></span><span className="toggle-chevron">⌄</span></button>
           {sourceOpen && <div className="source-fields">
@@ -695,7 +698,7 @@ export default function App() {
       {view === 'trends' && <section className="panel imaging-history"><div className="panel-heading"><div><span className="eyebrow">影像记录</span><h2>结节与肌瘤的历年记录</h2><p>按部位列出每次报告的原始尺寸及毫米换算值；多个病灶可能并非同一病灶，请结合影像报告核对。</p></div></div>
         {imagingGroups.length ? imagingGroups.map(group => <div className="imaging-group" key={group.key}><h3>{group.label}</h3><div className="imaging-history-list">{group.rows.map((row, index) => <div className="imaging-history-row" key={row.reportId + '-' + row.finding.finding_id + '-' + index}><time dateTime={row.date}>{row.date}</time><div><strong>{row.finding.original_dimensions} {row.finding.original_unit}</strong><small>{row.finding.dimensions_mm.join(' × ')} mm · {row.reportId}</small><details className="evidence"><summary>查看报告原文</summary><code>{row.finding.evidence?.quote || '无原文摘录'}</code></details></div></div>)}</div></div>) : <p className="muted-empty">尚无已确认的结节或肌瘤尺寸记录。</p>}
       </section>}
-      {view === 'imaging' && <div className="imaging-library">
+      {view === 'imaging' && <><button type="button" className="text-button hv-return" onClick={()=>setView(returnView.current)}>← 返回{({visit:'复诊准备',agent:'健康助手',knowledge:'健康知识',trends:'指标趋势',calendar:'健康日历'} as Partial<Record<View,string>>)[returnView.current] || '概览'}</button><div className="imaging-library">
         <section className="panel imaging-library-list"><div className="panel-heading"><div><span className="eyebrow">原始资料</span><h2>已确认的报告</h2><p>选择一份报告，查看原文件、医生文字和提取结果。</p></div></div>
           <div className="imaging-report-list">{[...timeline.timeline].sort((a, b) => b.report_date.localeCompare(a.report_date)).map(item => <button type="button" key={item.report_id} className={activeImagingReportId === item.report_id ? 'imaging-report-choice active' : 'imaging-report-choice'} onClick={() => openReport(item.report_id)}><time dateTime={item.report_date}>{item.report_date}</time><strong>{item.facility || '体检或影像报告'}</strong><small>{item.imaging_findings?.length ? item.imaging_findings.length + ' 条影像尺寸记录' : '查看报告内容'}</small></button>)}</div>
           {!timeline.timeline.length && <EmptyState title="尚无已确认的报告" detail="上传图片或 PDF，核对识别文字后确认保存。" action={() => startNew()}/>}
@@ -709,7 +712,7 @@ export default function App() {
           <div className="section-heading"><h3>报告文字（含影像描述）</h3><span>识别后经用户确认的版本</span></div><div className="doctor-report-text">{reportDetail.report_text}</div>
           {reportDetail.original_text && reportDetail.original_text !== reportDetail.report_text && <details className="evidence"><summary>最初上传或识别的原文</summary><pre className="review-code">{reportDetail.original_text}</pre></details>}
         </> : <EmptyState title="选择一份报告查看" detail="报告原图和医生文字会在这里显示。"/>}</section>
-      </div>}
+      </div></>}
       {view === 'agent' && <div className="agent-layout">
         <section className="panel agent-sidebar"><div className="panel-heading"><div><span className="eyebrow">随时继续提问</span><h2>对话记录</h2><p>选择一段旧对话继续提问，或开始新对话。</p></div></div>
           <button type="button" className="primary-button new-conversation" disabled={busy} onClick={() => { setAgentTaskId(newTaskId()); setAgentTask(null); setAgentPrompt('') }}><Icon name="plus" size={18}/>新对话</button>
@@ -728,7 +731,12 @@ export default function App() {
         </section>
       </div>}
       {view === 'knowledge' && <QuestionPage kind="knowledge" question={knowledgeQuestion} setQuestion={setKnowledgeQuestion} onSubmit={askKnowledge} answer={knowledgeAnswer} history={answerHistory.filter(item => item.mode === 'knowledge')} onSelectHistory={setKnowledgeAnswer} busy={busy} modelConsent={answerConsent} setModelConsent={setAnswerConsent} allowWebSearch={allowWebSearch} setAllowWebSearch={setAllowWebSearch} onOpenReport={openReport}/>}
-      {view === 'visit' && <QuestionPage kind="visit" question={visitQuestion} setQuestion={setVisitQuestion} onSubmit={askVisit} answer={visitAnswer} history={answerHistory.filter(item => item.mode === 'visit')} onSelectHistory={setVisitAnswer} busy={busy} reportCount={timeline.report_count} modelConsent={answerConsent} setModelConsent={setAnswerConsent} onOpenReport={openReport} brief={visitBrief}/>}
+      {view==='visit' && <div className="hv-tabs" role="group" aria-label="复诊工具">
+        <button aria-pressed={visitTab==='sheet'} onClick={()=>setVisitTab('sheet')}>跨报告清单</button>
+        <button aria-pressed={visitTab==='ask'} onClick={()=>setVisitTab('ask')}>就诊问答与摘要</button>
+      </div>}
+      {view==='visit' && visitTab==='sheet' && <PersonalVisit key={profile} request={api} profile={profile} open={openReport} add={() => startNew()}/>}
+      {view === 'visit' && visitTab === 'ask' && <QuestionPage kind="visit" question={visitQuestion} setQuestion={setVisitQuestion} onSubmit={askVisit} answer={visitAnswer} history={answerHistory.filter(item => item.mode === 'visit')} onSelectHistory={setVisitAnswer} busy={busy} reportCount={timeline.report_count} modelConsent={answerConsent} setModelConsent={setAnswerConsent} onOpenReport={openReport} brief={visitBrief}/>}
       <footer className="app-footer">HealthVault · 所有健康结论以原始报告和医生意见为准</footer>
     </main>
   </div>

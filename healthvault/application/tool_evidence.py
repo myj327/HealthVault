@@ -71,6 +71,8 @@ def tool_evidence(name: str, payload: dict) -> list[dict]:
     if name in {'search_health_knowledge', 'search_official_health_web'}:
         knowledge(payload.get('results', []), 'official_web' if name == 'search_official_health_web' else 'knowledge')
     elif name == 'query_health_timeline':
+        if payload.get('mode') == 'discovery':
+            return []
         for report in payload.get('timeline', []):
             for item in report.get('indicators', []):
                 record(f"REC:{report['report_id']}:{item['code']}", report['report_date'], item['code'],

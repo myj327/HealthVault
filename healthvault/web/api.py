@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from healthvault.application.confirm_extracted_report import confirm_extracted_report
+from healthvault.application.visit_plan import build_visit_plan
 from healthvault.application.knowledge_support_gate import assess_health_knowledge_support
 from healthvault.domain.records import ConfirmedSourceAsset
 from healthvault.domain.reports import INDICATOR_CATALOG
@@ -49,16 +50,15 @@ from healthvault.web.agent_tasks import (
 )
 from healthvault.web.auth import AuthSession, AuthStore, DuplicateUsername, SESSION_SECONDS
 from healthvault.web.answer_history import WebAnswerHistory
+from healthvault.web.batch_imports import BatchImports, LocalOCR, MAX_UPLOAD_BYTES, PDF_LOCK, PENDING, file_draft
 from healthvault.web.drafts import Draft, DraftConflict, DraftStore
 from healthvault.rag.releases import KnowledgeReleaseStore
 from healthvault.rag.sources import OfficialSourceWatcher
 
 
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ACTIVE_SKILL_NAME = "HealthVault-Task-Execution"
 PROFILE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\Z")
-IMAGE_MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
 class StrictModel(BaseModel):
@@ -270,6 +270,7 @@ def create_app(
     """Profile-owned durable report intake; local development server."""
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        application.state.imports.start()
         application.state.source_watcher.start()
         warm_up = getattr(getattr(application.state.controller, "knowledge_repository", None), "warm_up", None)
         if warm_up is not None:
@@ -278,6 +279,7 @@ def create_app(
         try:
             yield
         finally:
+            await run_in_threadpool(application.state.imports.stop)
             application.state.source_watcher.stop()
     app = FastAPI(title="HealthVault local demo API", version="1", lifespan=lifespan)
     app.state.controller = controller or HealthVaultUIController(configured_database_path(), knowledge_release_root=knowledge_release_root)
@@ -522,6 +524,8 @@ def create_app(
             raise HTTPException(404, "草稿不存在或已更新，请重新打开。")
         if draft.profile_id != profile_id:
             raise HTTPException(404, "草稿不存在或已更新，请重新打开。")
+        if draft.processing_status in PENDING:
+            raise HTTPException(409, "报告正在解析，请稍后核对。")
         return draft
 
     def save_draft(draft: Draft, *, previous_token: str | None = None) -> None:
@@ -572,7 +576,9 @@ def create_app(
             }
         elif draft.input_kind == "image":
             assert draft.image_sha256 is not None
-            assert draft.ocr_text_sha256 is not None
+            if draft.ocr_text_sha256 is None:
+                # Failed OCR leaves an empty original. Manual input must count as an edit.
+                draft.ocr_text_sha256 = hashlib.sha256(draft.original_text.encode("utf-8")).hexdigest()
             draft.preview_state = app.state.controller.preview_ocr_report(
                 draft.source_id,
                 draft.report_text,
@@ -614,7 +620,8 @@ def create_app(
     @app.get("/api/profiles/{profile_id}/uploads")
     def report_uploads(profile_id: str, request: Request, status: Literal['active', 'pending', 'failed', 'archived', 'all'] = 'active') -> dict[str, Any]:
         require_profile(request, profile_id)
-        return {"uploads": app.state.draft_store.list(profile_id, status=status)}
+        uploads = app.state.draft_store.list(profile_id, status=status)
+        return {"uploads": [item for item in uploads if item["processing_status"] not in PENDING]}
 
     @app.get("/api/drafts/{token}")
     def read_draft(token: str, profile_id: str, request: Request) -> dict[str, Any]:
@@ -642,53 +649,66 @@ def create_app(
     def restore_draft(token: str, request: Request) -> dict[str, Any]:
         return organize_draft(token, 'restore', request)
 
+    local_ocr = LocalOCR(app.state.controller, default_controller=controller is None)
+
+    def recognize_file(draft: Draft) -> None:
+        """Both intake paths stop before the explicit review and confirmation steps."""
+        assert draft.image_bytes is not None
+        try:
+            if draft.input_kind == "pdf":
+                with PDF_LOCK:
+                    artifact = extract_pdf_document(draft.image_bytes, local_ocr)
+                draft.document_artifact = artifact
+                if artifact["warnings"]:
+                    draft.processing_error = "部分页面未完整识别，请逐页对照原件核对。"
+            else:
+                artifact = local_ocr(draft.image_bytes, draft.image_filename or "report.png")
+                draft.ocr_confidence = artifact["confidence"]
+                preparation = artifact.get("preprocessing", {})
+                flags = preparation.get("quality", {}).get("flags", [])
+                warnings = [{"code": "image_quality", "flags": flags}] if flags else []
+                draft.document_artifact = {"kind": "image", "preprocessing": preparation, "warnings": warnings}
+                if flags:
+                    draft.processing_error = "图像质量较差，请对照原件检查识别结果。"
+            draft.report_text = draft.original_text = artifact["text"]
+            draft.ocr_blocks = artifact["blocks"]
+            draft.ocr_text_sha256 = hashlib.sha256(draft.report_text.encode("utf-8")).hexdigest()
+            draft.processing_status = "needs_review" if draft.report_text.strip() else "extraction_failed"
+            if draft.processing_status == "extraction_failed":
+                draft.processing_error = "未识别到文字，请重试或对照原件补录。"
+        except (PDFProcessingError, OCRProcessingError) as exc:
+            draft.processing_status = "extraction_failed"
+            draft.processing_error = str(exc)
+
+    app.state.imports = BatchImports(app.state.draft_store, recognize_file)
+
+    @app.post("/api/profiles/{profile_id}/imports", status_code=202)
+    def batch_upload(profile_id: str, request: Request, files: list[UploadFile] = File(...)) -> dict[str, Any]:
+        return app.state.imports.submit(require_profile(request, profile_id), files)
+
+    @app.get("/api/profiles/{profile_id}/imports")
+    def batch_progress(profile_id: str, request: Request) -> dict[str, Any]:
+        return {"items": app.state.imports.items(require_profile(request, profile_id))}
+
+    @app.post("/api/profiles/{profile_id}/imports/{upload_id}/retry", status_code=202)
+    def retry_import(profile_id: str, upload_id: str, request: Request) -> dict[str, Any]:
+        with app.state.drafts_lock:
+            return app.state.imports.retry(require_profile(request, profile_id), upload_id)
+
+    async def single_upload(profile_id: str, file: UploadFile, kind: str) -> dict[str, Any]:
+        draft = file_draft(profile_id, file.filename or "", await file.read(MAX_UPLOAD_BYTES + 1), kind)
+        save_draft(draft)
+        await run_in_threadpool(recognize_file, draft)
+        save_draft(draft)
+        return _public_draft(draft)
+
     @app.post("/api/drafts/image")
     async def create_image_draft(
         request: Request,
         profile_id: str = Form(...),
         file: UploadFile = File(...),
     ) -> dict[str, Any]:
-        require_profile(request, profile_id)
-        raw = await file.read(MAX_UPLOAD_BYTES + 1)
-        if not raw or len(raw) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "图片为空或超过 8 MB。")
-        extension = Path(file.filename or "").suffix.lower()
-        if extension not in IMAGE_MEDIA_TYPES:
-            raise HTTPException(415, "仅支持 PNG、JPG、JPEG。")
-        if extension == ".png" and not raw.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise HTTPException(422, "PNG 文件内容无效。")
-        if extension in {".jpg", ".jpeg"} and not raw.startswith(b"\xff\xd8\xff"):
-            raise HTTPException(422, "JPEG 文件内容无效。")
-        draft = Draft(
-            token=secrets.token_urlsafe(32),
-            profile_id=profile_id,
-            source_id=f"image:{hashlib.sha256(raw).hexdigest()}",
-            report_text="",
-            input_kind="image",
-            image_bytes=raw,
-            image_filename=Path(file.filename or "report.png").name,
-            image_media_type=IMAGE_MEDIA_TYPES[extension],
-            image_sha256=hashlib.sha256(raw).hexdigest(),
-            auto_extract=True,
-        )
-        save_draft(draft)
-        try:
-            ocr = await run_in_threadpool(app.state.controller.process_image, raw, file.filename or "report.png")
-            draft.report_text = draft.original_text = ocr["text"]
-            draft.ocr_text_sha256 = ocr["text_sha256"]
-            draft.ocr_blocks = ocr["blocks"]
-            draft.ocr_confidence = ocr["confidence"]
-            preparation = ocr.get('preprocessing',{})
-            flags = preparation.get('quality',{}).get('flags',[])
-            draft.document_artifact = {'kind':'image','preprocessing':preparation,'warnings':[{'code':'image_quality','flags':flags}] if flags else []}
-            if flags:
-                draft.processing_error = '图像质量较差，请对照原件检查识别结果。'
-            draft.processing_status = "needs_review"
-        except OCRProcessingError as exc:
-            draft.processing_status = "extraction_failed"
-            draft.processing_error = str(exc)
-        save_draft(draft)
-        return _public_draft(draft)
+        return await single_upload(require_profile(request, profile_id), file, "image")
 
     @app.get("/api/drafts/{token}/image")
     def draft_image(token: str, profile_id: str, request: Request) -> Response:
@@ -709,7 +729,7 @@ def create_app(
         if draft.input_kind != "pdf" or draft.image_bytes is None:
             raise HTTPException(404, "PDF 页面不存在。")
         import pymupdf
-        with pymupdf.open(stream=draft.image_bytes, filetype="pdf") as document:
+        with PDF_LOCK, pymupdf.open(stream=draft.image_bytes, filetype="pdf") as document:
             if not 1 <= page_number <= len(document):
                 raise HTTPException(404, "PDF 页面不存在。")
             page = document[page_number-1]; page.set_rotation(0)
@@ -722,41 +742,7 @@ def create_app(
         profile_id: str = Form(...),
         file: UploadFile = File(...),
     ) -> dict[str, Any]:
-        require_profile(request, profile_id)
-        raw = await file.read(MAX_UPLOAD_BYTES + 1)
-        if not raw or len(raw) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "PDF 为空或超过 8 MB。")
-        if Path(file.filename or "").suffix.lower() != ".pdf" or not raw.startswith(b"%PDF-"):
-            raise HTTPException(415, "请选择有效 PDF 报告。")
-        file_hash = hashlib.sha256(raw).hexdigest()
-        draft = Draft(
-            token=secrets.token_urlsafe(32),
-            profile_id=profile_id,
-            source_id=f"pdf:{file_hash}",
-            report_text="",
-            input_kind="pdf",
-            image_bytes=raw,
-            image_filename=Path(file.filename or "report.pdf").name,
-            image_media_type="application/pdf",
-            image_sha256=file_hash,
-            auto_extract=True,
-        )
-        save_draft(draft)
-        try:
-            artifact = await run_in_threadpool(extract_pdf_document, raw, app.state.controller.process_image)
-            report_text = artifact["text"]
-            draft.report_text = draft.original_text = report_text
-            draft.ocr_text_sha256 = hashlib.sha256(report_text.encode("utf-8")).hexdigest()
-            draft.ocr_blocks = artifact["blocks"]
-            draft.document_artifact = artifact
-            draft.processing_status = "needs_review" if report_text else "extraction_failed"
-            if artifact["warnings"]:
-                draft.processing_error = "部分页面未完整识别，请逐页对照原件核对。"
-        except (PDFProcessingError, OCRProcessingError) as exc:
-            draft.processing_status = "extraction_failed"
-            draft.processing_error = str(exc)
-        save_draft(draft)
-        return _public_draft(draft)
+        return await single_upload(require_profile(request, profile_id), file, "pdf")
 
     @app.put("/api/drafts/{token}")
     def update_draft(token: str, body: DraftUpdateInput, request: Request) -> dict[str, Any]:
@@ -1309,7 +1295,7 @@ def create_app(
         if asset is None or asset[1] != 'application/pdf':
             raise HTTPException(404, 'PDF 页面不存在。')
         import pymupdf
-        with pymupdf.open(stream=asset[0], filetype='pdf') as document:
+        with PDF_LOCK, pymupdf.open(stream=asset[0], filetype='pdf') as document:
             if not 1 <= page_number <= len(document):
                 raise HTTPException(404, 'PDF 页面不存在。')
             page = document[page_number - 1]
@@ -1340,6 +1326,10 @@ def create_app(
                 for code, spec in INDICATOR_CATALOG.items()
             ],
         }
+
+    @app.get("/api/profiles/{profile_id}/visit-plan")
+    def visit_plan(request: Request, profile_id: str) -> dict[str, Any]:
+        return build_visit_plan(require_profile(request, profile_id), app.state.controller.record_repository)
 
     @app.get("/api/profiles/{profile_id}/visit-brief")
     def visit_brief(profile_id: str) -> dict[str, Any]:

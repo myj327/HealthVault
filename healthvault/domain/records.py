@@ -257,8 +257,23 @@ class TimelineQueryResult:
     clinical_item_count: int = 0
     system_inference_count: int = 0
     indicator_code: str | None = None
+    mode: str = "full"
 
     def to_dict(self) -> dict[str, Any]:
+        if self.mode == "discovery":
+            return {
+                "status": self.status,
+                "mode": self.mode,
+                "timeline": [
+                    {"report_date": report.report_date, "indicators": [
+                        {"code": item.code, "display_name": item.display_name, "unit": item.unit}
+                        for item in report.indicators
+                    ]}
+                    for report in self.timeline
+                ],
+                "available_citation_ids": [],
+                "recommended_citation_ids": [],
+            }
         available_citation_ids = [
             f"REC:{report.report_id}:{indicator.code}"
             for report in self.timeline

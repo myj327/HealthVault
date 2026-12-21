@@ -64,14 +64,15 @@ class QueryHealthTimelineToolTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_tool_definition_only_accepts_profile_id(self):
+    def test_tool_definition_requires_profile_and_allows_scoped_discovery(self):
         self.assertEqual(
             "query_health_timeline",
             QUERY_HEALTH_TIMELINE_TOOL["name"],
         )
         schema = QUERY_HEALTH_TIMELINE_TOOL["input_schema"]
         self.assertEqual("object", schema["type"])
-        self.assertEqual({"profile_id"}, set(schema["properties"]))
+        self.assertEqual({"profile_id", "indicator_code", "mode", "months"}, set(schema["properties"]))
+        self.assertEqual(["full", "discovery"], schema["properties"]["mode"]["enum"])
         self.assertEqual(["profile_id"], schema["required"])
         self.assertEqual("string", schema["properties"]["profile_id"]["type"])
         for forbidden in ("database_path", "sql", "date_range", "sort"):

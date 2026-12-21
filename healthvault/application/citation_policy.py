@@ -34,6 +34,8 @@ def recommended_record_citation_ids(name: str, payload: Mapping[str, Any], quest
     """Suggest citations for requested fields; leave all available evidence intact."""
     from healthvault.application.query_rewrite import _subjects
 
+    if name == "query_health_timeline" and payload.get("mode") == "discovery":
+        return []
     subjects = {code for code, _ in _subjects(question)}
     if "blood_glucose" in subjects:
         subjects.update({"fasting_glucose", "random_glucose", "postprandial_glucose_2h"})

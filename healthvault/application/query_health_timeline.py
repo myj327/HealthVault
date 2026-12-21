@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -42,6 +43,18 @@ def query_health_timeline(
             "profile_id must be a non-empty string.",
         )
 
+    mode = tool_input.get("mode", "full")
+    if mode not in ("full", "discovery"):
+        return _invalid("invalid_mode", "Use full or discovery mode.")
+    months = tool_input.get("months")
+    if "months" in tool_input:
+        if (not isinstance(months, list) or not months
+                or any(not isinstance(month, str)
+                       or not re.fullmatch(r"(?!0000)[0-9]{4}-(0[1-9]|1[0-2])", month)
+                       for month in months)):
+            return _invalid("invalid_months", "Provide a non-empty list of YYYY-MM months.")
+        months = set(months)
+
     code = tool_input.get('indicator_code')
     if code is not None:
         if not isinstance(code, str) or not code.strip():
@@ -52,6 +65,10 @@ def query_health_timeline(
                             'Call query_health_timeline without indicator_code to see available records; '
                             'do not guess the glucose type.')
     timeline = repository.list_timeline(profile_id)
+    if months:
+        timeline = tuple(report for report in timeline if report.report_date[:7] in months)
+    if mode == "discovery":
+        timeline = tuple(report for report in timeline if report.indicators)
     if code is not None:
         timeline = tuple(replace(report, indicators=tuple(i for i in report.indicators if i.code == code),
                                  clinical_items=(), imaging_findings=())
@@ -68,4 +85,5 @@ def query_health_timeline(
         clinical_item_count=clinical_item_count,
         timeline=timeline,
         issues=[],
+        mode=mode,
     )

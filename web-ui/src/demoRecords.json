@@ -1,0 +1,199 @@
+{
+  "records": [
+    {
+      "id": "SYN-2024",
+      "date": "2024-05-20",
+      "text": "report_id: SYN-2024\nreport_date: 2024-05-20\nfacility: 青禾体检中心（合成）\nresult|fasting_glucose|5.4|mmol/L|3.9|6.1\nresult|hba1c|5.5|%|4.0|6.0\nresult|ldl_cholesterol|3.1|mmol/L|0.0|3.4\n复诊计划：2025年5月10日复查空腹血糖"
+    },
+    {
+      "id": "SYN-2025",
+      "date": "2025-06-18",
+      "text": "report_id: SYN-2025\nreport_date: 2025-06-18\nfacility: 青禾体检中心（合成）\nresult|fasting_glucose|6.5|mmol/L|3.9|6.1\nresult|hba1c|5.9|%|4.0|6.0\nresult|ldl_cholesterol|2.8|mmol/L|0.0|3.4"
+    },
+    {
+      "id": "SYN-2026",
+      "date": "2026-07-11",
+      "text": "report_id: SYN-2026\nreport_date: 2026-07-11\nfacility: 青禾体检中心（合成）\nresult|fasting_glucose|5.9|mmol/L|3.9|6.1\nresult|hba1c|5.7|%|4.0|6.0\nresult|ldl_cholesterol|2.6|mmol/L|0.0|3.4\n复诊计划：2027年1月11日复查糖化血红蛋白"
+    }
+  ],
+  "plan": {
+    "status": "ok",
+    "report_count": 3,
+    "changes": [
+      {
+        "code": "fasting_glucose",
+        "display_name": "空腹血糖",
+        "unit": "mmol/L",
+        "earliest": {
+          "report_id": "SYN-2024",
+          "report_date": "2024-05-20",
+          "code": "fasting_glucose",
+          "display_name": "空腹血糖",
+          "unit": "mmol/L",
+          "value": 5.4,
+          "evidence": {
+            "source_id": "SYN-2024",
+            "line_start": 4,
+            "line_end": 4,
+            "quote": "result|fasting_glucose|5.4|mmol/L|3.9|6.1"
+          }
+        },
+        "latest": {
+          "report_id": "SYN-2026",
+          "report_date": "2026-07-11",
+          "code": "fasting_glucose",
+          "display_name": "空腹血糖",
+          "unit": "mmol/L",
+          "value": 5.9,
+          "evidence": {
+            "source_id": "SYN-2026",
+            "line_start": 4,
+            "line_end": 4,
+            "quote": "result|fasting_glucose|5.9|mmol/L|3.9|6.1"
+          }
+        },
+        "absolute_change": 0.5
+      },
+      {
+        "code": "hba1c",
+        "display_name": "糖化血红蛋白",
+        "unit": "%",
+        "earliest": {
+          "report_id": "SYN-2024",
+          "report_date": "2024-05-20",
+          "code": "hba1c",
+          "display_name": "糖化血红蛋白",
+          "unit": "%",
+          "value": 5.5,
+          "evidence": {
+            "source_id": "SYN-2024",
+            "line_start": 5,
+            "line_end": 5,
+            "quote": "result|hba1c|5.5|%|4.0|6.0"
+          }
+        },
+        "latest": {
+          "report_id": "SYN-2026",
+          "report_date": "2026-07-11",
+          "code": "hba1c",
+          "display_name": "糖化血红蛋白",
+          "unit": "%",
+          "value": 5.7,
+          "evidence": {
+            "source_id": "SYN-2026",
+            "line_start": 5,
+            "line_end": 5,
+            "quote": "result|hba1c|5.7|%|4.0|6.0"
+          }
+        },
+        "absolute_change": 0.2
+      },
+      {
+        "code": "ldl_cholesterol",
+        "display_name": "低密度脂蛋白胆固醇",
+        "unit": "mmol/L",
+        "earliest": {
+          "report_id": "SYN-2024",
+          "report_date": "2024-05-20",
+          "code": "ldl_cholesterol",
+          "display_name": "低密度脂蛋白胆固醇",
+          "unit": "mmol/L",
+          "value": 3.1,
+          "evidence": {
+            "source_id": "SYN-2024",
+            "line_start": 6,
+            "line_end": 6,
+            "quote": "result|ldl_cholesterol|3.1|mmol/L|0.0|3.4"
+          }
+        },
+        "latest": {
+          "report_id": "SYN-2026",
+          "report_date": "2026-07-11",
+          "code": "ldl_cholesterol",
+          "display_name": "低密度脂蛋白胆固醇",
+          "unit": "mmol/L",
+          "value": 2.6,
+          "evidence": {
+            "source_id": "SYN-2026",
+            "line_start": 6,
+            "line_end": 6,
+            "quote": "result|ldl_cholesterol|2.6|mmol/L|0.0|3.4"
+          }
+        },
+        "absolute_change": -0.5
+      }
+    ],
+    "followups": [
+      {
+        "text": "2025年5月10日复查空腹血糖",
+        "report_id": "SYN-2024",
+        "report_date": "2024-05-20",
+        "due_date": "2025-05-10",
+        "evidence": {
+          "source_id": "SYN-2024",
+          "line_start": 7,
+          "line_end": 7,
+          "span_start": 181,
+          "span_end": 197,
+          "quote": "复诊计划：2025年5月10日复查空腹血糖",
+          "page": null,
+          "polygon": null
+        },
+        "status": "candidate",
+        "matches": [
+          {
+            "report_id": "SYN-2025",
+            "report_date": "2025-06-18",
+            "code": "fasting_glucose",
+            "display_name": "空腹血糖",
+            "unit": "mmol/L",
+            "value": 6.5,
+            "evidence": {
+              "source_id": "SYN-2025",
+              "line_start": 4,
+              "line_end": 4,
+              "quote": "result|fasting_glucose|6.5|mmol/L|3.9|6.1"
+            }
+          },
+          {
+            "report_id": "SYN-2026",
+            "report_date": "2026-07-11",
+            "code": "fasting_glucose",
+            "display_name": "空腹血糖",
+            "unit": "mmol/L",
+            "value": 5.9,
+            "evidence": {
+              "source_id": "SYN-2026",
+              "line_start": 4,
+              "line_end": 4,
+              "quote": "result|fasting_glucose|5.9|mmol/L|3.9|6.1"
+            }
+          }
+        ]
+      },
+      {
+        "text": "2027年1月11日复查糖化血红蛋白",
+        "report_id": "SYN-2026",
+        "report_date": "2026-07-11",
+        "due_date": "2027-01-11",
+        "evidence": {
+          "source_id": "SYN-2026",
+          "line_start": 7,
+          "line_end": 7,
+          "span_start": 181,
+          "span_end": 199,
+          "quote": "复诊计划：2027年1月11日复查糖化血红蛋白",
+          "page": null,
+          "polygon": null
+        },
+        "status": "no_record",
+        "matches": []
+      }
+    ],
+    "gaps": [],
+    "questions": [
+      "比较空腹血糖、糖化血红蛋白、低密度脂蛋白胆固醇的历次结果时，还需要核对哪些检查条件？",
+      "原报告中的复查安排和后续检查能对应上吗？还需要补带哪些资料？"
+    ]
+  }
+}

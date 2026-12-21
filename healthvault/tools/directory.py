@@ -14,7 +14,7 @@ _INDICATOR_CODE_SCHEMA = {
     "enum": list(INDICATOR_CATALOG),
     "description": (
         "Choose an exact supported code. If the indicator or glucose type is unclear, "
-        "omit this filter and inspect query_health_timeline first; do not invent a code "
+        "omit this filter and inspect query_health_timeline in discovery mode first; do not invent a code "
         "or assume unspecified glucose is fasting_glucose."
     ),
 }
@@ -103,11 +103,22 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             "Return the chronological timeline of confirmed health reports and "
             "source evidence. When the user asks for a specific indicator, pass indicator_code "
             "using an exact supported code (for example fasting_glucose, hba1c, or uric_acid). "
-            "The filtered result is empty if that indicator has no confirmed records."
+            "The filtered result is empty if that indicator has no confirmed records. "
+            "For unknown dates or types use mode=discovery, optionally limited to the requested months. "
+            "Discovery returns dates, names, codes and units only. Fetch full evidence before answering."
         ),
         input_schema={
             "type": "object",
-            "properties": {"profile_id": {"type": "string"}, "indicator_code": _INDICATOR_CODE_SCHEMA},
+            "properties": {
+                "profile_id": {"type": "string"},
+                "indicator_code": _INDICATOR_CODE_SCHEMA,
+                "mode": {"type": "string", "enum": ["full", "discovery"], "default": "full"},
+                "months": {
+                    "type": "array", "minItems": 1,
+                    "items": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
+                    "description": "Only include the given calendar months (YYYY-MM). Omit for all months.",
+                },
+            },
             "required": ["profile_id"],
         },
         read_only=True,

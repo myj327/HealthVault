@@ -17,7 +17,7 @@ HEALTHVAULT_SYSTEM_PROMPT = """You are operating in the HealthVault demonstratio
 
 HEALTHVAULT_WORKFLOW_PROMPT = """\
 Read-only task workflow (applies before optional Skill guidance):
-- For report history, call query_health_timeline. For numeric change between dates, call compare_health_indicators directly; it already reads the timeline. Do not also query the timeline unless the user asks for information absent from the comparison.
+- For report history, call query_health_timeline. For changes with clear indicators and endpoints, call compare_health_indicators directly. If a type or exact date needs lookup, first use query_health_timeline with mode="discovery" and any specified months (YYYY-MM). Do not guess a type if multiple choices remain. Discovery metadata cannot support a final answer. Fetch comparison evidence or full records for the selected code before citing facts.
 - For visit preparation or questions to bring to a doctor, call generate_visit_brief before deciding whether records suffice. One report can support a brief even when it cannot support a comparison. This tool already includes records, comparisons and relevant knowledge; do not repeat its internal lookups.
 - For general health knowledge, call search_health_knowledge. An empty search is not a safety refusal. If wording or a known alias may explain the empty result, try a different expression preserving the original object, date, side and negation. Use at most three distinct local searches per question; stop once the needed evidence is found. Do not repeat identical tool arguments.
 - Retry a retryable tool failure once. Do not retry permission denial, source conflict, confirmation_required or a safety rejection.
