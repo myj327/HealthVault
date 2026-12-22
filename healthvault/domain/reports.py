@@ -73,6 +73,14 @@ INDICATOR_CATALOG = {
     "vitamin_d_25oh": IndicatorSpec("25-羟维生素D", "ng/mL"),
     "crp": IndicatorSpec("C反应蛋白", "mg/L"),
     "esr": IndicatorSpec("红细胞沉降率", "mm/h"),
+    "monocyte_count": IndicatorSpec("单核细胞计数", "10^9/L"),
+    "eosinophil_count": IndicatorSpec("嗜酸性粒细胞计数", "10^9/L"),
+    "basophil_count": IndicatorSpec("嗜碱性粒细胞计数", "10^9/L"),
+    "mpv": IndicatorSpec("平均血小板体积", "fL"),
+    "pdw": IndicatorSpec("血小板分布宽度", "fL"),
+    "rdw_sd": IndicatorSpec("红细胞分布宽度标准差", "fL"),
+    "plateletcrit": IndicatorSpec("血小板压积", "%"),
+    "large_platelet_ratio": IndicatorSpec("大型血小板比率", "%"),
 }
 
 INDICATOR_ALIASES = {

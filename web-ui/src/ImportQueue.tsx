@@ -55,7 +55,7 @@ export default function ImportQueue({profile, request, onOpen, onChanged, upload
     try {
       const result=await request<List>(id?endpoint+'/'+encodeURIComponent(id)+'/retry':endpoint,init)
       setJobs(result.items)
-      setNotice(id?'已提交该文件重试。':'已受理 '+result.accepted+' 份。'+(result.reused?'跳过 '+result.reused+' 份相同原件。列表中找不到时，可在「草稿与归档」恢复，或到「报告原件」查看已确认的报告。':''))
+      setNotice(id?'已提交该文件重试。':'已受理 '+result.accepted+' 份。'+(result.reused?'跳过 '+result.reused+' 份相同原件。列表中找不到时，可在「草稿与归档」恢复，或到「我的档案」查看已确认的报告。':''))
       if(result.rejected?.length) setError(result.rejected.map(r=>r.filename+' · '+r.error).join('；'))
     } catch(e) {setError((e as Error).message)}
     finally {setPosting(false)}
@@ -68,15 +68,13 @@ export default function ImportQueue({profile, request, onOpen, onChanged, upload
       onDrop={e=>{e.preventDefault();setDrag(false);void send(e.dataTransfer.files)}}>
       <svg width="30" height="30" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" fill="none"><path d="M3 16v4h18v-4M12 16V3m-6 6 6-6 6 6"/></svg>
       <strong>{posting?'正在接收原件，请保留此页面…':'选择或拖入报告，可多选'}</strong>
-      <span>PDF、PNG、JPG　每批 50 份以内</span>
-      <span>每份最多 8 MiB，每批共 128 MiB</span>
+      <span>照片、截图或 PDF　单份 8 MiB 内，最多 50 份，共 128 MiB 内</span>
     </button>
     {notice&&<p role="status" className="hv-caption">{notice}</p>}
     {error&&<div className="hv-gaps" role="alert">{error} <button type="button" className="text-button" onClick={()=>{setError('');setVersion(v=>v+1)}}>刷新任务</button></div>}
     {jobs.length>0&&<div className="hv-jobs">
       <strong role="status">处理中 {pending}　待核对 {ready}　失败 {failed}</strong>
       <progress max={jobs.length} value={jobs.length-pending} aria-label="已结束的识别任务"/>
-      <p className="hv-caption">受理后可离开此页。确认保存前，报告不会进入正式档案。</p>
       <div className="hv-job-list">{jobs.map(job=><div className="hv-job" key={job.id}>
         <div><strong>{job.filename}</strong><small>{({queued:'排队中',processing:'本地识别中',ready:'待核对',failed:'识别失败'})[job.status]}
           {job.error?' · '+job.error:''}</small></div>

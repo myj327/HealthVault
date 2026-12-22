@@ -49,6 +49,9 @@ def recommended_record_citation_ids(name: str, payload: Mapping[str, Any], quest
                      if not subjects or item["code"] in subjects]
     elif name == "query_health_timeline":
         for report in payload.get("timeline", []):
+            if any(word in question for word in ("复诊", "复查", "随访", "复测", "follow-up")):
+                requested.extend(p["citation_id"] for p in report.get("clinical_items", [])
+                                 if p.get("kind") == "follow_up_plan" and p.get("citation_id"))
             matching = [item for item in report.get("indicators", []) if not subjects or item["code"] in subjects]
             requested.extend(f"REC:{report['report_id']}:{item['code']}" for item in (matching if subjects else matching[:1]))
     available = actual_available_citation_ids(payload)

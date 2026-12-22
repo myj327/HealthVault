@@ -77,6 +77,10 @@ def tool_evidence(name: str, payload: dict) -> list[dict]:
             for item in report.get('indicators', []):
                 record(f"REC:{report['report_id']}:{item['code']}", report['report_date'], item['code'],
                        item.get('evidence'), report['report_id'])
+            for item in report.get('clinical_items', []):
+                if (item.get('kind') == 'follow_up_plan' and item.get('recorded_by_provider')
+                        and item.get('confirmation_status') == 'confirmed' and item.get('citation_id')):
+                    record(item['citation_id'], report['report_date'], '复查计划', item.get('evidence'), report['report_id'])
     elif name == 'compare_health_indicators':
         for item in payload.get('comparisons', []):
             for endpoint in ('earliest', 'latest'):

@@ -36,6 +36,7 @@ def _followup(report: dict, plan: dict, observations: dict[str, list[dict]]) -> 
                       and (due is None or point["report_date"] >= due)]
         status = "candidate" if candidates else "no_record"
     return {
+        "key": plan["clinical_item_id"], "code": code, "confirmed_report_id": None,
         "text": plan["original_text"], "report_id": report["report_id"],
         "report_date": report["report_date"], "due_date": due, "evidence": plan["evidence"],
         "status": status, "matches": candidates,
@@ -48,15 +49,18 @@ def build_visit_plan(profile_id: str, repository: HealthRecordRepository) -> dic
     if result.status == "invalid_request":
         raise ValueError("Invalid profile identifier")
     observations = defaultdict(list)
-    plans = []
+    plans, history = [], []
     for row in sorted(result.timeline, key=lambda item: (item.report_date, item.report_id)):
         report = row.to_dict()
         for item in report["indicators"]:
-            observations[item["code"]].append({
+            point = {
                 "report_id": row.report_id, "report_date": row.report_date, "code": item["code"],
                 "display_name": item["display_name"], "unit": item["unit"],
                 "value": item["value"], "evidence": item["evidence"],
-            })
+            }
+            observations[item["code"]].append(point)
+            history.append({**point, "facility": report["facility"], "flag": item["flag"],
+                            "reference_range": item["reference_range"]})
         for plan in report["clinical_items"]:
             if (plan["kind"] == "follow_up_plan" and plan["recorded_by_provider"]
                     and plan["confirmation_status"] == "confirmed"):
@@ -90,5 +94,5 @@ def build_visit_plan(profile_id: str, repository: HealthRecordRepository) -> dic
         questions.append("对于暂时无法比较的项目，我需要补充哪些日期或单位信息？")
     if not observations:
         gaps.append("尚无可供比较的已确认数值记录。")
-    return {"status": result.status, "report_count": result.report_count,
+    return {"status": result.status, "report_count": result.report_count, "observations": history,
             "changes": changes, "followups": followups, "gaps": gaps, "questions": questions}

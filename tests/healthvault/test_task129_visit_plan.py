@@ -28,6 +28,32 @@ def save(repository, report_id, day, value, notes="", owner="synthetic"):
 
 
 class VisitPlanTests(unittest.TestCase):
+    def test_plan_and_measurement_are_separate_sources_only_in_full_timeline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = SQLiteHealthRecordRepository(Path(folder) / "synthetic.sqlite3")
+            save(repo, "first", "2024-03-15", 5.9, "复诊计划：3个月后复查空腹血糖")
+            save(repo, "later", "2024-07-01", 5.7)
+            def timeline(**kw):
+                return query_health_timeline({"profile_id": "synthetic", **kw}, repo).to_dict()
+            full = timeline()
+            ref = full["timeline"][0]["clinical_items"][0]["citation_id"]
+            self.assertIn(ref, recommended_record_citation_ids("query_health_timeline", full, "哪次复查空腹血糖？"))
+            sources = {s["citation_id"]: s for s in tool_evidence("query_health_timeline", full)}
+            self.assertIn("3个月后复查", sources[ref]["original_quote"])
+            self.assertIn("5.7", sources["REC:later:fasting_glucose"]["original_quote"])
+            self.assertNotIn(ref, timeline(indicator_code="fasting_glucose")["available_citation_ids"])
+            self.assertEqual([], timeline(mode="discovery")["available_citation_ids"])
+
+    def test_all_three_same_year_and_two_same_day_are_preserved(self):
+        repo = RecordingRepository([
+            make_report(key, day, [make_indicator("fasting_glucose", number)])
+            for key, day, number in [("c","2026-07-01",5.8), ("a","2026-01-03",5.1), ("b","2026-07-01",6.2)]
+        ])
+        result = build_visit_plan("synthetic", repo)
+        self.assertEqual(["a", "b", "c"], [r["report_id"] for r in result["observations"]])
+        self.assertFalse(result["changes"])
+        self.assertTrue(result["gaps"])
+
     def test_cross_report_endpoints_and_later_same_test_are_account_scoped(self):
         with tempfile.TemporaryDirectory() as folder:
             repo = SQLiteHealthRecordRepository(Path(folder) / "synthetic.sqlite3")

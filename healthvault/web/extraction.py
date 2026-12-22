@@ -9,6 +9,7 @@ import re
 from datetime import date
 from typing import Any
 
+from healthvault.domain.imaging import traits
 from healthvault.domain.reports import INDICATOR_ALIASES, INDICATOR_CATALOG, UNIT_ALIASES
 from healthvault.web.model_runtime import ModelServiceError, run_model_task
 
@@ -21,8 +22,8 @@ SIZE_PATTERN = re.compile(
     r"\s*(?P<unit>mm|cm|毫米|厘米)",
     re.IGNORECASE,
 )
-FINDING_NAMES = {"结节": "nodule", "nodule": "nodule", "肌瘤": "fibroid", "fibroid": "fibroid"}
-SITES = ("甲状腺", "乳腺", "子宫", "肺", "肝", "肾", "卵巢", "颈部", "thyroid", "breast", "uterus", "lung", "liver", "kidney")
+FINDING_NAMES = {"斑块": "plaque", "plaque": "plaque", "结节": "nodule", "nodule": "nodule", "肌瘤": "fibroid", "fibroid": "fibroid"}
+SITES = ("颈总动脉", "颈内动脉", "颈动脉", "主动脉", "冠状动脉", "股动脉", "下肢动脉", "血管", "carotid", "甲状腺", "乳腺", "子宫", "肺", "肝", "肾", "卵巢", "颈部", "thyroid", "breast", "uterus", "lung", "liver", "kidney")
 LOCATIONS = ("前壁", "后壁", "宫底", "上叶", "下叶", "上极", "下极", "左叶", "右叶", "峡部")
 
 
@@ -43,7 +44,7 @@ def extract_with_model(report_text: str, *, profile_id: str = "web") -> dict[str
         "indicators每项含 code,value,unit,reference_lower,reference_upper,quote。"
         "code只能来自提供的目录；value和上下限用原文数值，不做单位换算；单边参考值缺少的一侧为null，不补零；缺参考范围则上下限都为null。"
         "quote必须是报告中的连续原文片段，包含项目及其结果。"
-        "imaging_findings每项含 finding_type(nodule或fibroid),body_site,laterality(left/right/unspecified),"
+        "imaging_findings每项含 finding_type(nodule、plaque或fibroid),body_site,laterality(left/right/unspecified),"
         "location,dimensions(最多三个原文数值),unit(mm或cm),quote。"
         "同一报告只抽当前检查所见，不把较前或既往尺寸当成当前尺寸。"
         "不确定的字段跳过，不猜测，不根据正常值知识填参考范围。"
@@ -252,7 +253,7 @@ def _normalize_finding(candidate: Any, report_text: str, source_id: str) -> tupl
         return None, _warning("ambiguous_imaging_entity", "同一证据包含多个尺寸，请分别定位每个发现。", quote)
     context = "\n".join(lines[max(0, line_number - 3):line_number + quote.count("\n")])
     finding_type = str(candidate.get("finding_type") or "").casefold()
-    if finding_type not in {"nodule", "fibroid"}:
+    if finding_type not in {"plaque", "nodule", "fibroid"}:
         return None, _warning("unsupported_finding", "影像所见类型尚未映射。", quote)
     body_site = str(candidate.get("body_site") or "").strip()
     laterality = str(candidate.get("laterality") or "unspecified").casefold()
@@ -274,7 +275,12 @@ def _normalize_finding(candidate: Any, report_text: str, source_id: str) -> tupl
         or any(value is None or value <= 0 or value > 1000 or not _number_in_quote(value, quote) for value in dimensions)
     ):
         return None, _warning("unverified_finding", "影像部位、尺寸或单位无法与原文核对。", quote)
-    name_tokens = ("结节", "nodule") if finding_type == "nodule" else ("肌瘤", "fibroid")
+    name_tokens = tuple(key for key, value in FINDING_NAMES.items() if value == finding_type)
+    full_line = lines[line_number - 1]
+    phrases = [p for _, p, fields in _imaging_phrases(full_line) if fields["finding_type"] == finding_type and quote in p]
+    if len(phrases) != 1 or traits(phrases[0])["state"] == "未见":
+        return None, _warning("unverified_finding", "请核对影像所见与尺寸是否对应。", quote)
+    quote = phrases[0]
     if not any(term.casefold() in context.casefold() for term in name_tokens):
         return None, _warning("unverified_finding", "影像类型无法与邻近原文核对。", quote)
     size_match = next((
@@ -296,6 +302,7 @@ def _normalize_finding(candidate: Any, report_text: str, source_id: str) -> tupl
     identity = "\0".join((source_id, str(line_number), finding_type, body_site, laterality, location, original_dimensions))
     return {
         "finding_id": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
+        **traits(quote),
         "finding_type": finding_type, "body_site": body_site,
         "laterality": laterality, "location": location,
         "dimensions_mm": dimensions_mm, "original_dimensions": original_dimensions,
@@ -304,34 +311,54 @@ def _normalize_finding(candidate: Any, report_text: str, source_id: str) -> tupl
     }, None
 
 
+def _imaging_phrases(text: str):
+    # Split a row before the next independent finding, but retain its shape descriptions.
+    for number, line in enumerate(text.splitlines(), 1):
+        for part in re.split(r"[。；;]|[，,](?=[^，,。；;]{0,20}(?:结节|斑块|肌瘤))", line):
+            quote = part.strip()
+            kinds = {kind for name,kind in FINDING_NAMES.items() if name in quote.lower()}
+            if len(kinds) != 1:
+                continue
+            site = next((s for s in SITES if s in quote.lower()), "")
+            left = "左" in quote or "left" in quote.lower()
+            right = "右" in quote or "right" in quote.lower()
+            side = "unspecified" if left == right else "left" if left else "right"
+            yield number, quote, {
+                "finding_type": kinds.pop(), "body_site": site, "laterality": side,
+                "location": next((name for name in LOCATIONS if name in quote), ""),
+            }
+
+
 def _rule_based_findings(report_text: str) -> list[dict[str, Any]]:
-    candidates: list[dict[str, Any]] = []
-    lines = report_text.splitlines()
-    for index, line in enumerate(lines):
-        for match in SIZE_PATTERN.finditer(line):
-            previous = [size.end() for size in SIZE_PATTERN.finditer(line) if size.end() <= match.start()]
-            segment_start = previous[-1] if previous else 0
-            preceding = line[max(segment_start, match.start() - 80):match.start()]
-            found = next((kind for term, kind in FINDING_NAMES.items() if term.casefold() in preceding.casefold()), None)
-            if found is None:
-                continue
-            site = next((site for site in SITES if site.casefold() in line.casefold()), "")
-            if not site:
-                for previous in reversed(lines[max(0, index - 2):index]):
-                    site = next((name for name in SITES if name.casefold() in previous.casefold()), "")
-                    if site:
-                        break
-            if not site:
-                continue
-            side = "left" if "左" in preceding or "left" in preceding.casefold() else "right" if "右" in preceding or "right" in preceding.casefold() else "unspecified"
-            location = next((name for name in LOCATIONS if name in preceding), "")
-            dimensions = [float(value) for value in re.split(r"\s*[×xX*]\s*", match.group("dimensions"))]
-            candidates.append({
-                "finding_type": found, "body_site": site, "laterality": side,
-                "location": location, "dimensions": dimensions,
-                "unit": match.group("unit"), "quote": line if len(list(SIZE_PATTERN.finditer(line))) == 1 else line[segment_start:match.end()].strip(),
-            })
+    candidates = []
+    for _,quote,fields in _imaging_phrases(report_text):
+        sizes = list(SIZE_PATTERN.finditer(quote))
+        if len(sizes) != 1 or not fields["body_site"] or traits(quote)["state"] == "未见":
+            continue
+        match = sizes[0]
+        candidates.append({
+            **fields, "dimensions": [float(x) for x in re.split(r"\s*[×xX*]\s*", match["dimensions"])],
+            "unit": match["unit"], "quote": quote,
+        })
     return candidates
+
+
+def _add_descriptions(findings, report_text, source_id):
+    for number,quote,fields in _imaging_phrases(report_text):
+        matching = [item for item in findings if item["evidence"]["line_start"] == number
+                    and item["finding_type"] == fields["finding_type"]
+                    and (item["evidence"]["quote"] in quote or quote in item["evidence"]["quote"])]
+        if matching:
+            continue
+        if not fields["body_site"] and not any(s in quote for s in ("见", "形态", "边界", "回声", "mm", "cm", "毫米", "厘米")):
+            continue
+        details = traits(quote, size_verified=False)
+        findings.append({
+            **fields, **details, "body_site": fields["body_site"] or "部位未注明",
+            "finding_id": hashlib.sha256(f"{source_id}\0{number}\0{quote}".encode()).hexdigest(),
+            "dimensions_mm": [], "original_dimensions": "", "original_unit": "",
+            "evidence": {"source_id":source_id,"line_start":number,"line_end":number,"quote":quote},
+        })
 
 
 def _indicator_scope(item: dict[str, Any], report_text: str, report_date: str | None) -> str:
@@ -378,7 +405,7 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
         if len(explicit_dates) == 1:
             report_date = requested_date = explicit_dates.pop()
     if not report_date or requested_date != report_date:
-        issues.append({"code": "missing_report_date", "message": "请在报告原文中补充或核对检查日期。"})
+        issues.append({"code": "missing_report_date", "message": "没读到完整的检查日期。请对照原件补填，日期不确定可先存草稿。"})
     report_id = str(model_payload.get("report_id") or "").strip()
     if not report_id or report_id not in report_text:
         report_id = "AUTO-" + hashlib.sha256((source_id + report_text).encode("utf-8")).hexdigest()[:16]
@@ -390,8 +417,20 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
     indicator_candidates = model_payload.get("indicators")
     if not isinstance(indicator_candidates, list):
         indicator_candidates = []
-    for candidate in [*_rule_based_indicators(report_text), *indicator_candidates[:120]]:
-        item, warning = _normalize_indicator(candidate, report_text, source_id)
+    from healthvault.web.lab_grid import blood_table
+    grid, review_rows = blood_table(report_text, blocks, original_text, source_id)
+    supplied = [_normalize_indicator(c, report_text, source_id)
+                for c in [*_rule_based_indicators(report_text), *indicator_candidates[:120]]]
+    for item, warning in [(row, None) for row in grid] + supplied:
+        if item and any(row["code"] == item["code"] and row["value"] == item["value"]
+                        and item["evidence"]["line_start"] <= row["evidence"]["line_start"] <= item["evidence"].get("line_end", item["evidence"]["line_start"])
+                        for row in [*grid,*review_rows]) and item not in grid:
+            continue
+        if warning and warning["code"] == "unverified_reference_range" and any(
+            warning["message"].startswith(row["display_name"]) and row["evidence"]["quote"] in warning["quote"]
+            for row in grid
+        ):
+            continue
         if warning:
             warnings.append(warning)
         elif item:
@@ -424,6 +463,7 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
                 findings.append(item)
             elif len(item["evidence"]["quote"]) > len(findings[seen_findings[identity]]["evidence"]["quote"]):
                 findings[seen_findings[identity]] = item
+    _add_descriptions(findings, report_text, source_id)
     from dataclasses import asdict
     from healthvault.application.extract_clinical_items import extract_explicit_clinical_items
     source_hash = hashlib.sha256(report_text.encode("utf-8")).hexdigest()
@@ -433,8 +473,9 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
     )]
     if not indicators and not findings and not clinical_items:
         issues.append({"code": "no_verified_fields", "message": "尚未抽取到可核对的指标、影像尺寸或明示临床项目。"})
+    review_rows = [r for r in review_rows if _indicator_scope(r, report_text, report_date) != 'historical']
     covered_lines = {
-        line for item in [*indicators, *findings, *clinical_items]
+        line for item in [*indicators, *findings, *clinical_items, *review_rows]
         for line in range(item["evidence"]["line_start"], item["evidence"].get("line_end", item["evidence"]["line_start"]) + 1)
     }
     other_findings = [
@@ -448,6 +489,7 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
         "report": {"report_id": report_id, "report_date": report_date, "facility": facility},
         "source": {"source_id": source_id, "sha256": source_hash},
         "indicators": indicators, "imaging_findings": findings,
+        "review_rows": review_rows,
         "clinical_items": clinical_items, "other_findings": other_findings, "issues": issues, "warnings": warnings,
     }
     from healthvault.web.evidence import bind_preview_evidence

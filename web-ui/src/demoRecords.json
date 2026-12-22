@@ -19,6 +19,188 @@
   "plan": {
     "status": "ok",
     "report_count": 3,
+    "observations": [
+      {
+        "report_id": "SYN-2024",
+        "report_date": "2024-05-20",
+        "code": "fasting_glucose",
+        "display_name": "空腹血糖",
+        "unit": "mmol/L",
+        "value": 5.4,
+        "evidence": {
+          "source_id": "SYN-2024",
+          "line_start": 4,
+          "line_end": 4,
+          "quote": "result|fasting_glucose|5.4|mmol/L|3.9|6.1"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 3.9,
+          "upper": 6.1
+        }
+      },
+      {
+        "report_id": "SYN-2024",
+        "report_date": "2024-05-20",
+        "code": "hba1c",
+        "display_name": "糖化血红蛋白",
+        "unit": "%",
+        "value": 5.5,
+        "evidence": {
+          "source_id": "SYN-2024",
+          "line_start": 5,
+          "line_end": 5,
+          "quote": "result|hba1c|5.5|%|4.0|6.0"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 4.0,
+          "upper": 6.0
+        }
+      },
+      {
+        "report_id": "SYN-2024",
+        "report_date": "2024-05-20",
+        "code": "ldl_cholesterol",
+        "display_name": "低密度脂蛋白胆固醇",
+        "unit": "mmol/L",
+        "value": 3.1,
+        "evidence": {
+          "source_id": "SYN-2024",
+          "line_start": 6,
+          "line_end": 6,
+          "quote": "result|ldl_cholesterol|3.1|mmol/L|0.0|3.4"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 0.0,
+          "upper": 3.4
+        }
+      },
+      {
+        "report_id": "SYN-2025",
+        "report_date": "2025-06-18",
+        "code": "fasting_glucose",
+        "display_name": "空腹血糖",
+        "unit": "mmol/L",
+        "value": 6.5,
+        "evidence": {
+          "source_id": "SYN-2025",
+          "line_start": 4,
+          "line_end": 4,
+          "quote": "result|fasting_glucose|6.5|mmol/L|3.9|6.1"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "high",
+        "reference_range": {
+          "lower": 3.9,
+          "upper": 6.1
+        }
+      },
+      {
+        "report_id": "SYN-2025",
+        "report_date": "2025-06-18",
+        "code": "hba1c",
+        "display_name": "糖化血红蛋白",
+        "unit": "%",
+        "value": 5.9,
+        "evidence": {
+          "source_id": "SYN-2025",
+          "line_start": 5,
+          "line_end": 5,
+          "quote": "result|hba1c|5.9|%|4.0|6.0"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 4.0,
+          "upper": 6.0
+        }
+      },
+      {
+        "report_id": "SYN-2025",
+        "report_date": "2025-06-18",
+        "code": "ldl_cholesterol",
+        "display_name": "低密度脂蛋白胆固醇",
+        "unit": "mmol/L",
+        "value": 2.8,
+        "evidence": {
+          "source_id": "SYN-2025",
+          "line_start": 6,
+          "line_end": 6,
+          "quote": "result|ldl_cholesterol|2.8|mmol/L|0.0|3.4"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 0.0,
+          "upper": 3.4
+        }
+      },
+      {
+        "report_id": "SYN-2026",
+        "report_date": "2026-07-11",
+        "code": "fasting_glucose",
+        "display_name": "空腹血糖",
+        "unit": "mmol/L",
+        "value": 5.9,
+        "evidence": {
+          "source_id": "SYN-2026",
+          "line_start": 4,
+          "line_end": 4,
+          "quote": "result|fasting_glucose|5.9|mmol/L|3.9|6.1"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 3.9,
+          "upper": 6.1
+        }
+      },
+      {
+        "report_id": "SYN-2026",
+        "report_date": "2026-07-11",
+        "code": "hba1c",
+        "display_name": "糖化血红蛋白",
+        "unit": "%",
+        "value": 5.7,
+        "evidence": {
+          "source_id": "SYN-2026",
+          "line_start": 5,
+          "line_end": 5,
+          "quote": "result|hba1c|5.7|%|4.0|6.0"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 4.0,
+          "upper": 6.0
+        }
+      },
+      {
+        "report_id": "SYN-2026",
+        "report_date": "2026-07-11",
+        "code": "ldl_cholesterol",
+        "display_name": "低密度脂蛋白胆固醇",
+        "unit": "mmol/L",
+        "value": 2.6,
+        "evidence": {
+          "source_id": "SYN-2026",
+          "line_start": 6,
+          "line_end": 6,
+          "quote": "result|ldl_cholesterol|2.6|mmol/L|0.0|3.4"
+        },
+        "facility": "青禾体检中心（合成）",
+        "flag": "normal",
+        "reference_range": {
+          "lower": 0.0,
+          "upper": 3.4
+        }
+      }
+    ],
     "changes": [
       {
         "code": "fasting_glucose",
@@ -125,6 +307,9 @@
     ],
     "followups": [
       {
+        "key": "442887f0c85694fdf0b69a7cd9e99b93b5211becef2147250db44c61a5e4cb37",
+        "code": "fasting_glucose",
+        "confirmed_report_id": null,
         "text": "2025年5月10日复查空腹血糖",
         "report_id": "SYN-2024",
         "report_date": "2024-05-20",
@@ -172,6 +357,9 @@
         ]
       },
       {
+        "key": "368ced6f750f9611bcfc560e55d5d498dccc0d9919ea3ad6199f2e5135cb645c",
+        "code": "hba1c",
+        "confirmed_report_id": null,
         "text": "2027年1月11日复查糖化血红蛋白",
         "report_id": "SYN-2026",
         "report_date": "2026-07-11",

@@ -381,7 +381,7 @@ def generate_visit_brief(
             imaging.append({'citation_id':identifier,'report_date':report.report_date,'body_site':finding.body_site,
                             'laterality':finding.laterality,'location':finding.location,'finding_type':finding.finding_type,
                             'dimensions_mm':list(finding.dimensions_mm),'original_dimensions':finding.original_dimensions,
-                            'original_unit':finding.original_unit,'cross_report_entity_matching':'not_established'})
+                            'description': finding.evidence_quote, 'original_unit':finding.original_unit,'cross_report_entity_matching':'not_established'})
     record_citations = tuple(
         sorted(
             citations.values(),
@@ -425,7 +425,7 @@ def generate_visit_brief(
     )
     if imaging:
         markdown += '\n\n## 已确认影像发现\n' + '\n'.join(
-            f"- {item['report_date']} {item['body_site']} {item['location']}：{item['original_dimensions']} {item['original_unit']} [{item['citation_id']}]" for item in imaging)
+            f"- {item['report_date']} {item['description']} [{item['citation_id']}]" for item in imaging)
         markdown += '\n不同报告中的病灶尚未建立同一对象的关联，请由医生对照原件核对。'
     return VisitBriefResult(
         status="partial" if issues else "ok",

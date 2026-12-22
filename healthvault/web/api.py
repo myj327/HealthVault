@@ -122,6 +122,11 @@ class PersonalSkillSettingsInput(StrictModel):
     manual_review: bool
 
 
+class FollowupChoice(StrictModel):
+    key: str = Field(min_length=1, max_length=128)
+    report_id: str | None = Field(...)
+
+
 class CalendarCreateInput(StrictModel):
     idempotency_key: str = Field(min_length=1, max_length=100)
     title: str = Field(min_length=1, max_length=200)
@@ -626,7 +631,18 @@ def create_app(
     @app.get("/api/drafts/{token}")
     def read_draft(token: str, profile_id: str, request: Request) -> dict[str, Any]:
         require_profile(request, profile_id)
-        return _public_draft(owned_draft(token, profile_id))
+        draft = owned_draft(token, profile_id)
+        public = _public_draft(draft)
+        # Show a local-only, non-confirmable reading on first open, including older drafts.
+        if (draft.input_kind in {"image", "pdf"} and draft.report_text.strip()
+                and not draft.archived_at and draft.processing_status != "confirmed"
+                and not draft.auto_extract and "report_id:" not in draft.report_text):
+            local = build_natural_preview(draft.source_id, draft.report_text, {},
+                                          blocks=draft.ocr_blocks, original_text=draft.original_text)
+            if public["preview"] != local:
+                public["review_preview"] = local
+                public["preview_sha256"] = None
+        return public
 
     def organize_draft(token: str, action: Literal['archive', 'restore'], request: Request) -> dict[str, Any]:
         with app.state.drafts_lock:
@@ -1263,6 +1279,9 @@ def create_app(
             )
             return public_task(updated, task_id, task_checkpoint(profile_id, task_id))
 
+    from healthvault.web.archive import mount_archive
+    mount_archive(app, require_profile)
+
     @app.get("/api/profiles/{profile_id}/timeline")
     def timeline(profile_id: str) -> dict[str, Any]:
         return app.state.controller.timeline(_valid_profile(profile_id))
@@ -1329,7 +1348,27 @@ def create_app(
 
     @app.get("/api/profiles/{profile_id}/visit-plan")
     def visit_plan(request: Request, profile_id: str) -> dict[str, Any]:
-        return build_visit_plan(require_profile(request, profile_id), app.state.controller.record_repository)
+        owner = require_profile(request, profile_id)
+        repo = app.state.controller.record_repository
+        plan = build_visit_plan(owner, repo)
+        links = repo.followup_links(owner)
+        for item in plan["followups"]:
+            chosen = links.get(item["key"])
+            if chosen and any(m["report_id"] == chosen for m in item["matches"]):
+                item["confirmed_report_id"] = chosen
+        return plan
+
+    @app.put("/api/profiles/{profile_id}/visit-plan/confirmation")
+    def set_followup_choice(request: Request, profile_id: str, body: FollowupChoice) -> dict[str, Any]:
+        owner = require_profile(request, profile_id)
+        plan = visit_plan(request, owner)
+        item = next((p for p in plan["followups"] if p["key"] == body.key), None)
+        if item is None or (body.report_id is not None and
+                            not any(m["report_id"] == body.report_id for m in item["matches"])):
+            raise HTTPException(409, "请重新打开清单，核对计划与候选检查。")
+        app.state.controller.record_repository.set_followup_link(owner, body.key, body.report_id)
+        item["confirmed_report_id"] = body.report_id
+        return plan
 
     @app.get("/api/profiles/{profile_id}/visit-brief")
     def visit_brief(profile_id: str) -> dict[str, Any]:

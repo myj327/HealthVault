@@ -111,6 +111,14 @@ CREATE TABLE IF NOT EXISTS report_assets (
     content BLOB NOT NULL,
     FOREIGN KEY(confirmed_report_id) REFERENCES confirmed_reports(id)
 );
+
+CREATE TABLE IF NOT EXISTS followup_links (
+    profile_id TEXT NOT NULL,
+    plan_key TEXT NOT NULL,
+    report_id TEXT NOT NULL,
+    PRIMARY KEY(profile_id, plan_key),
+    FOREIGN KEY(profile_id, report_id) REFERENCES confirmed_reports(profile_id, report_id)
+);
 """
 
 
@@ -154,6 +162,31 @@ class SQLiteHealthRecordRepository:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
+
+    def followup_links(self, profile_id: str) -> dict[str, str]:
+        connection = self._connect()
+        try:
+            return dict(connection.execute(
+                "SELECT plan_key, report_id FROM followup_links WHERE profile_id=?", (profile_id,)
+            ))
+        finally:
+            connection.close()
+
+    def set_followup_link(self, profile_id: str, key: str, report_id: str | None) -> None:
+        """Keep the owner's choice separate from the immutable report and calendar."""
+        connection = self._connect()
+        try:
+            with connection:
+                if report_id is None:
+                    connection.execute("DELETE FROM followup_links WHERE profile_id=? AND plan_key=?",
+                                       (profile_id, key))
+                else:
+                    connection.execute("""INSERT INTO followup_links(profile_id, plan_key, report_id)
+                        VALUES (?, ?, ?) ON CONFLICT(profile_id, plan_key)
+                        DO UPDATE SET report_id=excluded.report_id""", (profile_id, key, report_id))
+        finally:
+            connection.close()
+
     @staticmethod
     def _utc_timestamp() -> str:
         return (

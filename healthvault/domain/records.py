@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import asdict, dataclass
 from typing import Any
+from healthvault.domain.imaging import traits
 
 
 @dataclass(frozen=True)
@@ -227,6 +228,7 @@ class TimelineReport:
                 {
                     "finding_id": item.finding_id,
                     "finding_type": item.finding_type,
+                    **traits(item.evidence_quote, size_verified=bool(item.dimensions_mm)),
                     "body_site": item.body_site,
                     "laterality": item.laterality,
                     "location": item.location,
@@ -279,13 +281,20 @@ class TimelineQueryResult:
             for report in self.timeline
             for indicator in report.indicators
         ]
+        reports = [report.to_dict() for report in self.timeline]
+        for report in reports:
+            for item in report["clinical_items"]:
+                if (item["kind"] == "follow_up_plan" and item["recorded_by_provider"]
+                        and item["confirmation_status"] == "confirmed" and item["evidence"]["quote"]):
+                    item["citation_id"] = f"REC:{report['report_id']}:followup_{item['clinical_item_id']}"
+                    available_citation_ids.append(item["citation_id"])
         result = {
             "status": self.status,
             "report_count": self.report_count,
             "indicator_count": self.indicator_count,
             "clinical_item_count": self.clinical_item_count,
             "system_inference_count": self.system_inference_count,
-            "timeline": [report.to_dict() for report in self.timeline],
+            "timeline": reports,
             "available_citation_ids": available_citation_ids,
             "recommended_citation_ids": available_citation_ids[:1],
             "issues": self.issues,

@@ -76,11 +76,15 @@ function SourceDialog({id,evidence,onClose}:{id:string;evidence?:Evidence;onClos
 const tasks=[
   ['比较三年指标','选定检查，查看历次记录'],
   ['核对复查计划','对照原文与后续报告'],
-  ['准备复诊清单','整理问题，复制或打印'],
+  ['准备复诊清单','按年份与科室整理材料'],
 ]
 export default function Experience({offline=false}:{offline?:boolean}){
   const [task,setTask]=useState(()=>new URLSearchParams(location.search).has('trial')?3:0)
   const [code,setCode]=useState('fasting_glucose')
+  const [localPlan,setLocalPlan]=useState(plan)
+  const choose=(key:string,report:string|null)=>setLocalPlan(current=>({
+    ...current,followups:current.followups.map(f=>f.key===key?{...f,confirmed_report_id:report}:f),
+  }))
   const [source,setSource]=useState<{id:string;evidence?:Evidence}>()
   const rows=readings(code)
   const change=plan.changes.find(c=>c.code===code)!
@@ -114,7 +118,7 @@ export default function Experience({offline=false}:{offline?:boolean}){
             <button className="hv-ref" onClick={()=>open(r.id,{quote:r.quote})} aria-label={'查看 '+r.date+' 原文'}>看原文 ↗</button></div>)}
           <div className="hv-next"><button className="primary-button" onClick={()=>setTask(1)}>核对复查计划 →</button></div>
         </section>}
-        {(task===1||task===2)&&<VisitSheet key={task} plan={plan} open={open} synthetic followupsOnly={task===1}/>}
+        {(task===1||task===2)&&<VisitSheet key={task} plan={localPlan} choose={choose} open={open} synthetic followupsOnly={task===1}/>}
         {task===1&&<div className="hv-next"><button className="primary-button" onClick={()=>setTask(2)}>准备复诊清单 →</button></div>}
         {task===3&&<EfficiencyTrial/>}
       </div>

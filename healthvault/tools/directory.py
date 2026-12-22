@@ -105,7 +105,9 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             "using an exact supported code (for example fasting_glucose, hba1c, or uric_acid). "
             "The filtered result is empty if that indicator has no confirmed records. "
             "For unknown dates or types use mode=discovery, optionally limited to the requested months. "
-            "Discovery returns dates, names, codes and units only. Fetch full evidence before answering."
+            "Discovery returns dates, names, codes and units only. Fetch full evidence before answering. "
+            "For follow-up plans use full mode WITHOUT indicator_code. Cite the plan and any later "
+            "measurement separately. A matching result alone cannot establish attendance or compliance."
         ),
         input_schema={
             "type": "object",

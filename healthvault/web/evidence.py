@@ -82,7 +82,7 @@ def bind_preview_evidence(preview: dict[str, Any], text: str, blocks: list[dict[
         dated = next((match for match in date_matches if re.search(r'(?:报告日期|检查日期|检测日期|采样日期|report[_ ]date|examination date)\s*[:：]\s*$',text[max(0,match.start()-30):match.start()],re.I)),date_matches[0])
         date_field = {'span_start':dated.start(),'span_end':dated.end(),'text':dated.group(),'regions':regions(dated.start(),dated.end())}
         preview['report'].setdefault('evidence',{})['report_date'] = date_field
-    for item in [*preview.get('indicators', []), *preview.get('imaging_findings', []), *preview.get('clinical_items', []), *preview.get('other_findings', [])]:
+    for item in [*preview.get('indicators', []), *preview.get('review_rows', []), *preview.get('imaging_findings', []), *preview.get('clinical_items', []), *preview.get('other_findings', [])]:
         evidence = item['evidence']; quote = evidence['quote']
         line_start = int(evidence.get('line_start', 1))
         start = sum(len(line) for line in text.splitlines(keepends=True)[:line_start-1])
@@ -120,13 +120,15 @@ def bind_preview_evidence(preview: dict[str, Any], text: str, blocks: list[dict[
                     left = canonical.start(group) + len(raw) - len(raw.lstrip())
                     field(name, left, left + len(raw.strip()))
             label = _indicator_label(quote)
+            if not label and re.match(r'^[A-Za-z][A-Za-z%-]*(?:#|%)?\s',quote):
+                label = (item['code'], len(quote.split()[0]))
             if label:
                 field('indicator', 0, label[1])
                 numbers = list(re.finditer(r'(?<![\d.])-?\d+(?:\.\d+)?(?![\d.])', quote[label[1]:]))
                 if numbers:
                     number = numbers[0]; field('value', label[1]+number.start(), label[1]+number.end())
                 range_match = re.search(r'(\d+(?:\.\d+)?)\s*[-~—–至]\s*(\d+(?:\.\d+)?)', quote[label[1]:])
-                if range_match:
+                if range_match and item.get('reference_range', {}).get('lower') is not None:
                     for number, name in ((1, 'reference_lower'), (2, 'reference_upper')):
                         field(name, label[1]+range_match.start(number), label[1]+range_match.end(number))
                 if item.get('reference_range', {}).get('operator'):
@@ -137,7 +139,7 @@ def bind_preview_evidence(preview: dict[str, Any], text: str, blocks: list[dict[
                         name = 'reference_upper' if item['reference_range']['lower'] is None else 'reference_lower'
                         field(name, label[1]+single.start('bound'), label[1]+single.end('bound'))
                 unit = re.search(re.escape(item['unit']), quote[label[1]:], re.I)
-                if unit:
+                if unit and item.get("unit"):
                     field('unit', label[1]+unit.start(), label[1]+unit.end())
         elif 'finding_type' in item:
             matches = [match for match in SIZE_PATTERN.finditer(quote) if match.group('dimensions').strip() == item['original_dimensions']]
@@ -150,7 +152,7 @@ def bind_preview_evidence(preview: dict[str, Any], text: str, blocks: list[dict[
                 if value and quote.count(value) == 1:
                     left = quote.index(value); field(name, left, left+len(value))
             for name, tokens in (('laterality',('左','left') if item.get('laterality')=='left' else ('右','right') if item.get('laterality')=='right' else ()),
-                                 ('finding_type',('结节','nodule') if item['finding_type']=='nodule' else ('肌瘤','fibroid'))):
+                                 ('finding_type',('结节','nodule') if item['finding_type']=='nodule' else ('斑块','plaque') if item['finding_type']=='plaque' else ('肌瘤','fibroid'))):
                 token = next((token for token in tokens if token.casefold() in quote.casefold()),None)
                 if token:
                     left = quote.casefold().index(token.casefold()); field(name,left,left+len(token))

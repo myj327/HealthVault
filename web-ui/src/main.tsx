@@ -4,8 +4,8 @@ import App from './App'
 import './styles.css'
 import './enhancements.css'
 import './workspace.css'
-import Experience from './Experience'
+import './records.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>{new URLSearchParams(location.search).has('demo') ? <Experience /> : <App />}</React.StrictMode>,
+  <React.StrictMode><App /></React.StrictMode>,
 )

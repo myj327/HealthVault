@@ -1,0 +1,101 @@
+"""Recover blood-count table cells without inventing missing units, ranges or dates."""
+from __future__ import annotations
+
+import re
+from healthvault.domain.reports import INDICATOR_CATALOG, UNIT_ALIASES
+
+# These abbreviations are meaningful inside CBC tables only (e.g. PCT is ambiguous elsewhere).
+_CBC = {
+    'WBC':'white_blood_cells','RBC':'red_blood_cells','HGB':'hemoglobin','HB':'hemoglobin',
+    'HCT':'hematocrit','MCV':'mcv','MCH':'mch','MCHC':'mchc','PLT':'platelets',
+    'RDW-CV':'rdw_cv','RDW-SD':'rdw_sd','MPV':'mpv','PDW':'pdw','PCT':'plateletcrit',
+    'P-LCR':'large_platelet_ratio',
+}
+for names, root in [(('NEUT','NEU'),'neutrophil'),(('LYM','LYMPH'),'lymphocyte'),
+                    (('MON','MONO'),'monocyte'),(('EOS','EO'),'eosinophil'),(('BAS','BASO'),'basophil')]:
+    for name in names:
+        _CBC[name+'%'] = root+'_percentage'
+        _CBC[name+'#'] = root+'_count'
+        _CBC[name] = root+'_count'
+
+_LABEL = re.compile(r'(?<![A-Za-z0-9_-])('+'|'.join(map(re.escape, sorted([*_CBC,'RDW-SC'],key=len,reverse=True)))+
+                    r')(?![a-zA-Z0-9_#%-])', re.I)
+_VALUE = re.compile(r'[\]】)）:：\s]*(\d{1,6}(?:\.\d{1,6})?)(?![.\d^/])')
+_LIMITS = re.compile(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(?:-{1,2}|[~～—–至])\s*(\d+(?:\.\d+)?)(?![.\d])')
+
+
+def blood_table(text, blocks, original, source_id):
+    """Keep exact source spans, even when a physical row was split by the layout pass."""
+    if not re.search(r'(?i)(?:结果|数据|参考值|Item\s+Data)',text) or len(set(
+            m[1].upper() for m in _LABEL.finditer(text))) < 3:
+        return [], []
+    valid, partial = [], []
+    # Date corrections may add lines before or after the original table.
+    offset = text.find(original) if original else 0
+    ends = {b.get("span_end", -1)+offset: b for b in blocks or [] if isinstance(b.get("span_end"),int)} if offset>=0 else {}
+    if offset < 0:
+        # Map intact reference spans even if the opposite column on the same line changed.
+        from difflib import SequenceMatcher
+        by_span = {b['span_end']:b for b in blocks or [] if isinstance(b.get('span_end'),int)}
+        for a,b,n in SequenceMatcher(None,original,text).get_matching_blocks():
+            ends.update({end+b-a:block for end,block in by_span.items() if a<end<=a+n})
+    for line_no, line in enumerate(re.finditer(r'[^\n]*\n|[^\n]+$', text),1):
+        s = line[0].rstrip()
+        labels = list(_LABEL.finditer(s))
+        for i,m in enumerate(labels):
+            name = m[1].upper()
+            code = _CBC.get(name)
+            if name == 'PCT' and not re.search('血小板|PLT',text,re.I):
+                continue
+            spec = INDICATOR_CATALOG.get(code)
+            end = labels[i+1].start() if i+1<len(labels) else len(s)
+            cell = s[m.end():end]
+            # Never search past a different test or a missing result placeholder.
+            number = _VALUE.match(cell)
+            if not number:
+                continue
+            value = float(number[1])
+            tail = cell[number.end():]
+            if re.match(r'\s*(?:\^|[AaΛ*]\s*(?:9|12)/|--?\s*\d)', tail):
+                continue
+            ref = _LIMITS.search(tail)
+            before = tail[:ref.start()] if ref else tail
+            # The arrow column may have been read as a single extra digit. Do not join it to the result.
+            unit = spec.unit if spec else ''
+            spellings = [unit] + [k for k,v in UNIT_ALIASES.items() if v==unit]
+            pattern = r'(?<![A-Za-z0-9])(?:'+'|'.join(map(re.escape,spellings))+r')(?![A-Za-z])'
+            unit_match = re.search(pattern,before,re.I) if unit else None
+            if unit_match and re.fullmatch(r'[\s↑↓*+|×\-IL]*(?:1{1,2}[\s↑↓*+|×\-]*)?',before[:unit_match.start()]) is None:
+                unit_match = None
+            # Never cross a column of results or another test to steal its interval.
+            gap = before[unit_match.end():] if unit_match else ''
+            # Accept a fused arrow artefact only when the OCR rectangle itself is exactly "%1".
+            fused = (unit=='%' and gap.rstrip()=='1' and
+                     ends.get(line.start()+m.end()+number.end()+len(before.rstrip()),{}).get('text')=='%1')
+            if ref and (not unit_match or not (fused or re.fullmatch(r'[\s↑↓*+|,，:：]*',gap))):
+                ref = None
+            edge = False
+            if ref:
+                end_pos = line.start()+m.end()+number.end()+ref.end()
+                block = ends.get(end_pos)
+                if block and block.get('page_width') and block.get('polygon'):
+                    edge = max(pt[0] for pt in block['polygon']) >= block['page_width']-3
+            lo,hi = (float(ref[1]),float(ref[2])) if ref else (None,None)
+            if edge or (lo is not None and lo>hi):
+                lo = hi = None
+            span = ref.end() if ref else unit_match.end() if unit_match else 0
+            quote = s[m.start():m.end()+number.end()+span].rstrip()
+            details = {"source_id":source_id,"line_start":line_no,"line_end":line_no,"quote":quote}
+            item = {"code":code or name,"display_name":spec.display_name if spec else "红细胞分布宽度（"+name+"）",
+                    "value":value,"unit":unit if unit_match else "",
+                    "reference_range":{"lower":lo,"upper":hi},"flag":"unknown","evidence":details}
+            if not unit_match or not spec:
+                item["reason"] = "请核对项目缩写" if not spec else "单位未读清"
+                partial.append(item)
+                continue
+            if lo is not None and hi is not None:
+                item["flag"] = 'low' if value<lo else 'high' if value>hi else 'normal'
+            else:
+                item["range_note"] = "右侧可能截断" if edge or re.search(r'\d+[.-]*\s*$',tail) else "未见完整范围"
+            valid.append(item)
+    return valid,partial
