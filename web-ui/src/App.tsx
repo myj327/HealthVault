@@ -5,13 +5,16 @@ import SharedExperiencePanel from './SharedExperiencePanel'
 import KnowledgeReviewPanel from './KnowledgeReviewPanel'
 import EvidenceLocation, { type Evidence } from './EvidenceLocation'
 import CalendarPanel from './CalendarPanel'
+import Annual from './Annual'
 import './unsaved.css'
 import { Classify, Records } from './Records'
-import {emptyArchive, rowsFor, specialties, type Archive, type Label, type Entry, type Routine, type Step} from './archive'
+import {stepNames, emptyArchive, rowsFor, specialties, type Archive, type Label, type Entry, type Routine, type Step} from './archive'
 import {departments} from './visitReview'
 import { PersonalVisit } from './VisitPlan'
 import ImportQueue from './ImportQueue'
 import {CheckReport, ImageResults, SourceFile, ReportNotes, ResultTable} from './ReportReview'
+import {LabLearning,type Apply} from './EditDialog'
+import type {Hint,ResultRow} from './labEdit'
 
 function Wordmark(){
   return <span className="hv-logo"><svg viewBox="0 0 40 40" aria-hidden="true">
@@ -22,7 +25,7 @@ function Wordmark(){
 }
 
 type Issue = { code: string; message: string; line?: number; quote?: string; indicator_code?: string }
-type Indicator = {
+type Indicator = ResultRow & {
   code: string; display_name: string; value: number; unit: string; flag?: string
   reference_range?: { lower: number | null; upper: number | null; text?: string }; evidence?: Evidence
 }
@@ -42,6 +45,7 @@ type Preview = {
 }
 export type Draft = {
   review_preview?:Preview
+  lab_suggestions?:Hint[]
   token: string; source_id?: string; report_text: string; input_kind?: 'text' | 'image' | 'pdf'; preview?: Preview | null
   preview_sha256?: string; image_sha256?: string; image_url?: string | null
   original_text?: string; ocr_reviewed?: boolean; processing_status?: string; processing_error?: string | null; saved?: boolean
@@ -65,7 +69,7 @@ type AgentTaskSummary = { task_id: string; title: string; version: number; messa
 type TrendPoint = { date: string; value: number; reportId: string; evidence?: Evidence }
 type TrendSeries = { key: string; code: string; name: string; unit: string; points: TrendPoint[] }
 type ImagingGroup = { key: string; label: string; rows: Array<{ reportId: string; date: string; finding: ImagingFinding }> }
-type View = 'overview' | 'reports' | 'trends' | 'imaging' | 'knowledge' | 'visit' | 'agent' | 'skills' | 'calendar'
+type View = 'overview' | 'reports' | 'trends' | 'imaging' | 'knowledge' | 'visit' | 'agent' | 'skills' | 'calendar' | 'annual'
 
 const initialTimeline: Timeline = { status: 'empty', report_count: 0, indicator_count: 0, timeline: [] }
 const initialComparisons: Comparisons = { status: 'empty', comparisons: [], issues: [] }
@@ -522,6 +526,19 @@ export default function App() {
     finally { setBusy(false) }
   }
 
+  const applyCells:Apply=async (value,fields,previous)=>{
+    if(!draft||busy)throw Error('请重新打开草稿。')
+    const preview=await api<Preview>('/api/drafts/'+encodeURIComponent(draft.token)+'/local-preview',{
+      method:'POST', ...jsonBody({profile_id:profile,report_text:value,reviewed:false})})
+    if(currentProfile.current!==profile)return
+    const match=preview.indicators?.find(i=>(i.editor?.abbr===fields.name.trim().toUpperCase()||i.display_name===fields.name.trim()||
+      (previous?.code===i.code&&fields.name.trim()===previous.display_name))&&i.value===Number(fields.value)&&(!previous?.editor||i.editor?.start===previous.editor.start))
+    if(!match||fields.range.trim()&&match.flag==='unknown')
+      throw Error('无法确认这一行。请核实项目、单位和完整范围，或在原文中保留待核对内容。')
+    setReportText(value);setOcrReviewed(false)
+    setDraft({...draft,preview,preview_sha256:undefined,lab_suggestions:draft.lab_suggestions?.filter(h=>h.source!==previous?.code)})
+  }
+
   async function previewReport() {
     if (!profile || !reportText.trim() || !sourceId.trim()) { setError('请填写报告文本和来源 ID。'); setSourceOpen(true); return }
     if (isImage && !ocrReviewed) { setError('请先核对 OCR 文字并勾选“已核对”。'); setSourceOpen(true); return }
@@ -540,15 +557,15 @@ export default function App() {
     finally { setBusy(false) }
   }
 
-  async function confirmReport() {
+  async function confirmReport(remember=false) {
     if (!draft || !canConfirm) return
     setBusy(true); setError(''); setMessage('')
     try {
-      const result = await api<{ status: string; confirmed?: boolean }>(`/api/drafts/${encodeURIComponent(draft.token)}/confirm`, {
-        method: 'POST', ...jsonBody({ profile_id: profile, report_text: reportText, preview_sha256: draft.preview_sha256, acknowledged: true }),
+      const result = await api<{ status: string; confirmed?: boolean; learned_count?:number;learning_failed?:boolean }>(`/api/drafts/${encodeURIComponent(draft.token)}/confirm`, {
+        method: 'POST', ...jsonBody({ profile_id: profile, report_text: reportText, preview_sha256: draft.preview_sha256, acknowledged: true, remember_layout:remember }),
       })
       if (result.status !== 'confirmed' && !result.confirmed) throw new Error(`确认未完成：${result.status}`)
-      setMessage('报告已入档，打开原件可指定科室。')
+      setMessage('报告已入档。'+(result.learning_failed?'未能保存核对经验。':result.learned_count?'记住了 '+result.learned_count+' 条同版式修正。':remember?'本次没有可复用的修正。':'打开原件可指定科室。'))
       setDraft(null); setReportText(''); setSourceId(newSourceId()); setSourceOpen(false)
       setOcrReviewed(false); setIsImage(false); setExtractionConsent(false)
       setView(uploads.some(item => !item.archived_at && item.token !== draft.token && item.processing_status !== 'confirmed') ? 'reports' : 'overview')
@@ -599,7 +616,7 @@ export default function App() {
     <p className="auth-note">档案保存在本机。模型辅助功能需单独同意。</p>
   </section></div></div>
 
-  const pageTitle = { overview: '我的档案', reports: '添加报告', trends: '指标趋势', imaging: '报告原件', knowledge: '健康知识', visit: '复诊准备', agent: '健康助手', skills: '助手学习设置', calendar: '健康日历' }[view]
+  const pageTitle = { annual:'年度复盘', overview: '我的档案', reports: '添加报告', trends: '指标趋势', imaging: '报告原件', knowledge: '健康知识', visit: '复诊准备', agent: '健康助手', skills: '助手学习设置', calendar: '健康日历' }[view]
   const technicalError = /(?:Error|Exception|Traceback|HTTP|status_code|invalid_|failed_|协议|结构无法核验|Agent 调用)/i.test(error)
 
   return <div className="app-shell">
@@ -620,7 +637,7 @@ export default function App() {
       <nav id="hv-nav" aria-label="主导航" className={'nav-list'+(menuOpen?' hv-open':'')} onClick={()=>setMenuOpen(false)}>
         {([
           ['overview','home','我的档案'],['reports','upload','添加报告'],['visit','visit','复诊准备'],
-          ['trends','trend','指标趋势'],['calendar','calendar','健康日历'],['agent','spark','健康助手'],['knowledge','book','健康知识'],
+          ['annual','book','年度复盘'],['trends','trend','指标趋势'],['calendar','calendar','健康日历'],['agent','spark','健康助手'],['knowledge','book','健康知识'],
         ] as const).map(([id, icon, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => setView(id)}><Icon name={icon}/>{label}</button>)}
         <button type="button" aria-current={view === 'skills' ? 'page' : undefined} className={view === 'skills' ? 'nav-item active' : 'nav-item'} onClick={() => setView('skills')}><Icon name="check"/>学习设置</button>
       </nav>
@@ -635,8 +652,13 @@ export default function App() {
       {busy && <div className="operation-progress" role="status"><span className="progress-dot"/>正在处理，请保留当前页面。完成后会显示结果。</div>}
       {message && <div className="notice success" role="status"><Icon name="check" size={18}/>{message}<button type="button" onClick={() => setMessage('')} aria-label="关闭提示">×</button></div>}
       {failedRefresh && <div className="notice refresh-warning" role="status"><Icon name="alert" size={18}/>{failedRefresh.message}<button type="button" className="subtle-button" disabled={busy} onClick={() => void retryRefresh()}>刷新列表</button></div>}
-      {view === 'skills' && <><PersonalSkillPanel request={api}/>{account.is_admin && <details className="admin-settings"><summary>管理共享经验与知识来源</summary><SharedExperiencePanel request={api}/><SkillReviewPanel request={api}/><KnowledgeReviewPanel request={api}/></details>}</>}
-      {view === 'calendar' && <CalendarPanel key={profile} profile={profile} request={api} onOpenReport={id => openReport(id)}/>}
+      {view === 'skills' && <><LabLearning key={profile} request={api}/><PersonalSkillPanel request={api}/>{account.is_admin && <details className="admin-settings"><summary>管理共享经验与知识来源</summary><SharedExperiencePanel request={api}/><SkillReviewPanel request={api}/><KnowledgeReviewPanel request={api}/></details>}</>}
+      {(view==='annual'||view==='imaging'&&returnView.current==='annual')&&<div hidden={view!=='annual'}>
+        <Annual key={profile} rows={rows} open={openReport} add={()=>startNew()} ask={q=>prepareVisitQuestion([q,...archive.routine.steps.map(step=>stepNames[step])].join('\n'))}/>
+      </div>}
+      {(view==='calendar'||view==='imaging'&&returnView.current==='calendar')&&<div hidden={view!=='calendar'}>
+        <CalendarPanel rows={rows} key={profile} profile={profile} request={api} onOpenReport={id => openReport(id)}/>
+      </div>}
       {view==='reports'&&!draft&&!sourceOpen && uploads.length > 0 && <details className="hv-drafts"><summary>草稿与归档（{uploads.length}）</summary><section className="panel pending-uploads"><div className="panel-heading"><div><h2>草稿</h2></div><label className="upload-filter">显示<select value={uploadFilter} onChange={event => setUploadFilter(event.target.value)}><option value="active">全部待处理</option><option value="pending">待核对</option><option value="failed">处理失败</option><option value="archived">已归档</option></select></label></div><div className="pending-upload-list">{filteredUploads.map(item => <div className="upload-row" key={item.token}><button type="button" className="agent-task-choice" disabled={busy} onClick={() => void openUpload(item.token)}><strong>{item.image_filename || item.source_id}</strong><small>{item.archived_at ? '已归档' : item.processing_status === 'extraction_failed' ? '处理失败 · 原件已保存' : '待核对'} · {new Date(item.updated_at).toLocaleString('zh-CN')}{item.duplicate_of ? ' · 文件或文字已上传过' : ''}</small></button><button type="button" className="subtle-button" disabled={busy} onClick={() => void organizeUpload(item)}>{item.archived_at ? '恢复草稿' : '归档草稿'}</button></div>)}</div>{!filteredUploads.length && <p className="muted-empty">这个分类下没有草稿。</p>}</section></details>}
 
       {(view==='overview'||(view==='imaging'&&returnView.current==='overview'))&&<div hidden={view!=='overview'}>
@@ -645,7 +667,7 @@ export default function App() {
       {view==='reports'&&<section className="hx-paper hx-intake">
         {!sourceOpen&&!draft?<><ImportQueue key={profile} profile={profile} request={api} uploads={uploads} onOpen={openUpload} onChanged={refreshUploads} busy={busy}/>
           <button type="button" className="subtle-button" onClick={()=>setSourceOpen(true)}>粘贴报告文字</button>
-        </>:<CheckReport key={draft?.token||'new'} draft={draft} text={reportText}
+        </>:<CheckReport apply={applyCells} key={draft?.source_id||'new'} draft={draft} text={reportText}
           edit={value=>{setReportText(value);setOcrReviewed(false)}} reviewed={ocrReviewed} mark={setOcrReviewed}
           model={extractionConsent} consent={setExtractionConsent} save={saveOriginal} recheck={previewReport}
           confirm={confirmReport} ready={canConfirm} busy={busy} leave={()=>startNew()}/>}
@@ -665,7 +687,7 @@ export default function App() {
       {view === 'trends' && <section className="panel imaging-history"><div className="panel-heading"><div><span className="eyebrow">影像记录</span><h2>历年影像所见</h2><p>同部位的记录可能属于不同病灶。</p></div></div>
         {imagingGroups.length ? imagingGroups.map(group => <div className="imaging-group" key={group.key}><h3>{group.label}</h3><div className="imaging-history-list">{group.rows.map((row, index) => <div className="imaging-history-row" key={row.reportId + '-' + row.finding.finding_id + '-' + index}><time dateTime={row.date}>{row.date}</time><div><strong>{row.finding.state}　{row.finding.original_dimensions} {row.finding.original_unit}</strong><small>{row.finding.shape} · {row.reportId}</small><details className="evidence"><summary>查看报告原文</summary><code>{row.finding.evidence?.quote || '无原文摘录'}</code></details></div></div>)}</div></div>) : <p className="muted-empty">暂无影像记录。</p>}
       </section>}
-      {view === 'imaging' && <><button type="button" className="text-button hv-return" onClick={()=>setView(returnView.current)}>← 返回{({visit:'复诊准备',agent:'健康助手',knowledge:'健康知识',trends:'指标趋势',calendar:'健康日历'} as Partial<Record<View,string>>)[returnView.current] || '我的档案'}</button><div className="hx-library">
+      {view === 'imaging' && <><button type="button" className="text-button hv-return" onClick={()=>setView(returnView.current)}>← 返回{({annual:'年度复盘',visit:'复诊准备',agent:'健康助手',knowledge:'健康知识',trends:'指标趋势',calendar:'健康日历'} as Partial<Record<View,string>>)[returnView.current] || '我的档案'}</button><div className="hx-library">
         <section className="hx-paper hx-detail">{reportDetail?<div key={reportDetail.report_id}>
           <div className="hv-between"><h2>{reportDetail.report_date}　{reportDetail.facility!=='未注明机构'?reportDetail.facility:''}</h2>
             {currentRow&&<Classify row={currentRow} save={label=>saveLabel(reportDetail.report_id,label)}/>}

@@ -13,8 +13,9 @@ from healthvault.domain.reports import ClinicalEvidence, ClinicalItemCandidate
 
 
 LABEL_PATTERNS = (
-    ("diagnosis", re.compile(r"^\s*(?:诊断|临床诊断|出院诊断|诊断意见|diagnosis)\s*[:：]\s*(?P<value>\S(?:.*\S)?)\s*$", re.IGNORECASE)),
-    ("provider_advice", re.compile(r"^\s*(?:医生建议|医嘱|建议|检查建议|处理意见|doctor(?:'s)?\s+advice|provider\s+advice|medical\s+advice)\s*[:：]\s*(?P<value>\S(?:.*\S)?)\s*$", re.IGNORECASE)),
+    ("diagnosis", re.compile(r"^\s*(?:诊断|临床诊断|门诊诊断|初步诊断|出院诊断|诊断意见|diagnosis)\s*[:：]\s*(?P<value>\S(?:.*\S)?)\s*$", re.IGNORECASE)),
+    ("provider_advice", re.compile(r"^\s*(?:医生建议|医嘱|建议|检查建议|处理意见|医师建议|doctor(?:'s)?\s+advice|provider\s+advice|medical\s+advice)\s*[:：]\s*(?P<value>\S(?:.*\S)?)\s*$", re.IGNORECASE)),
+    ("exam_note", re.compile(r"^\s*(?:超声所见|超声提示|检查所见|影像所见|影像提示|检查结论|体格检查|辅助检查|医生批注|医师批注)\s*[:：]\s*(?![^：:\n]{1,8}[：:]\s*$)(?P<value>[^-\s](?:.*\S)?)\s*$")),
     ("visit_type", re.compile(r"^\s*(?:就诊类型|visit\s+type)\s*[:：]\s*(?P<value>\S(?:.*\S)?)\s*$", re.IGNORECASE)),
     ("follow_up_plan", re.compile(r"^\s*(?:复诊计划|复查计划|随访计划|复诊|复查|随访|follow[\s-]*up\s+plan)\s*[:：]\s*(?P<value>\S(?:.*\S)?)\s*$", re.IGNORECASE)),
 )

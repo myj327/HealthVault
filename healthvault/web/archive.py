@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import date
@@ -53,13 +54,22 @@ class Entry(Label):
 
 class Routine(Form):
     version: int = Field(ge=0)
-    steps: list[Literal["match_advice", "group_sites"]] = Field(max_length=2)
+    steps: list[Literal["match_advice", "group_sites", "reconcile_labs"]] = Field(max_length=3)
 
     @model_validator(mode="after")
     def unique_steps(self):
         if len(set(self.steps)) != len(self.steps):
             raise ValueError("不能重复保存步骤")
         return self
+
+
+def needs_visit_review(prompt: str | None) -> bool:
+    text = prompt or ""
+    # A caution such as “不要推断是同一病灶” limits the output, not the task.
+    if re.search(r"(?:不用|不要|取消|不需要)(?:再|帮我|做|生成|整理|准备|进行|提供|输出|列出|这次|本次|本年|今年的?){0,6}"
+                 r"(?:年度|复盘|复诊|就诊|体检复盘)|仅查|只查|只想知道|删除|清空|外传|上传|替我挂号|开药", text):
+        return False
+    return bool(re.search(r"年度(?:体检)?复盘|复盘.{0,16}(?:年|体检|报告)|(?:复诊|就诊)(?:准备|清单|材料)|准备.{0,18}(?:复诊|就诊)|(?:复诊|就诊).{0,18}整理", text))
 
 
 def mount_archive(app, require_profile):
@@ -84,6 +94,13 @@ def mount_archive(app, require_profile):
                 yield db
         finally:
             db.close()
+
+    def visit_steps(owner):
+        with connection() as db:
+            state = routine(db, owner)
+            return tuple(Routine(version=state["version"], steps=state["steps"]).steps)
+
+    app.state.visit_steps = visit_steps
 
     base = "/api/profiles/{profile_id}/archive"
 

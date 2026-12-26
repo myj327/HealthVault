@@ -1,0 +1,60 @@
+.hx-review .hx-save{position:sticky;bottom:0;background:#fff;z-index:3;border-top:1px solid #b8d1c9;padding:12px 0;box-shadow:0 -10px 16px -17px #28473f}
+.hx-save strong + .text-button{margin-left:10px}
+.hx-save>div:first-child{max-width:100%}
+.hx-save strong{font-size:14px;color:#79410b}
+.hx-save:has(.primary-button:last-child:enabled) strong{color:#07594a}
+.hx-save button:disabled{cursor:not-allowed;opacity:1;color:#4c625d;background:#e5edeb;border-color:#d5e3df}
+.hx-review .hx-meta:has(input){border-left:4px solid #bb5409;background:#fff0d0;color:#6e3205}
+.hv-labs td.hv-missing,.hv-labs tr:has(.rv-mark) td.hv-missing,.hx-review .hv-missing,.hv-tag{
+  background:#ffebc3;color:#713307;font-weight:650;border-radius:6px
+}
+.hx-review p.hv-missing,.hx-review details.hv-missing{padding:10px 14px;border-left:4px solid #b75604}
+.hv-labs .hv-cell{border:none;padding:4px 2px;min-height:38px;background:transparent;color:#075d54;font:inherit;text-align:left;
+  border-bottom:1px dashed #72a69c;cursor:pointer;overflow-wrap:anywhere;max-width:100%}
+.hv-labs .hv-cell:hover{background:#e2f2ed}
+.hv-labs td.hv-missing .hv-cell{color:#713307;border-color:#955414}
+.hv-labs th small{color:#46665e;font-weight:500;margin-right:6px}
+.hv-labs thead th:nth-child(2){width:13%}
+.hv-labs thead th:nth-child(4){width:22%}
+.hv-options summary,.hv-year summary{cursor:pointer;padding:10px 0;color:#154c43}
+.hv-cell-dialog{width:min(520px,94vw);background:white;color:#1b3931;border:0;border-radius:18px;padding:clamp(16px,3vw,28px);line-height:1.6}
+.hv-cell-dialog::backdrop{background:#102b2880}
+.hv-cell-dialog form>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.hv-cell-dialog h3,.hv-year h2,.hv-year p,.hv-month h3,.hv-learn h3{margin:0}
+.hv-cell-dialog input,.hv-year select{padding:10px;border-radius:8px;border:1px solid #90aaa3;background:white;color:#133733;min-height:44px}
+.hv-cell-dialog input{width:100%;margin-top:6px}
+.hv-cell-dialog footer{justify-content:flex-end}
+.hv-cell-dialog [role=alert]{color:#972d12;font-weight:600}
+.hv-year,.hv-learn{padding:clamp(16px,3vw,32px);line-height:1.8;margin-bottom:20px}
+.hv-year>section{margin-top:18px}
+.hv-year .hv-between,.hv-month .hv-between{flex-wrap:wrap;overflow-wrap:anywhere;gap:8px}
+.hv-year .hv-between span,.hv-month .hv-between span{max-width:100%}
+.hv-year h2{font-size:22px}
+.hv-year h3{font-size:18px;margin:14px 0 8px}
+.hv-year details{border-top:1px solid #d5e5df;padding-block:4px}
+.hv-tag{padding:3px 6px;font-size:14px}
+.hv-year-lead{padding:20px;border-radius:12px;background:#ecf7f3}
+.hv-year-lead .hv-actions{margin-top:16px}
+.hv-year-lead textarea{width:100%}
+.hv-month{display:grid;gap:12px;margin-top:18px;min-width:0}
+.hv-dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center;font-variant-numeric:tabular-nums}
+.hv-dates>span{color:#46685e;padding-block:3px}
+.hv-dates button{border:1px solid #d6e6e0;border-radius:9px;padding:7px 1px;font:inherit;line-height:1.3;background:white;color:#1b3a34;cursor:pointer;min-height:52px}
+.hv-dates button:hover{background:#e4f4ef}
+.hv-dates small{display:block;color:#08665b;font-size:13px;font-weight:650;min-height:17px}
+.hv-dates button[aria-current=date]{border:2px solid #097566;font-weight:700}
+.hv-dates button[aria-pressed=true],.hv-dates button[aria-pressed=true] small{color:white;background:#096455}
+@media(max-width:800px){
+  .hx-review .hx-save{gap:6px;padding-block:8px}
+  .hx-review .hx-save label{font-size:13px;min-height:28px;line-height:1.3}
+  .hx-review .hx-save .hv-actions{display:grid;grid-template-columns:1fr 1fr 1.5fr;width:100%;gap:5px}
+  .hx-review .hx-save button{padding:6px;font-size:13px;min-height:42px}
+  .hx-review .hx-save strong{font-size:13px}
+  .hv-dates{gap:2px}
+  .hv-dates small{font-size:11px;overflow-wrap:anywhere}
+  .hv-month header .hv-actions{gap:6px}
+  .hv-month header .hv-actions button{font-size:14px;padding:8px}
+  .hv-labs td.hv-missing{padding:4px 8px}
+}
+@media(max-height:580px){.hx-review .hx-save{position:static}}
+@media(max-width:420px){.hv-cell-dialog form>div{grid-template-columns:1fr;gap:8px}}

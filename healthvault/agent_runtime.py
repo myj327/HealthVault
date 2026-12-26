@@ -104,6 +104,8 @@ class HealthVaultAgentRuntimeConfig:
     answer_verifier: Callable[[str, list[dict]], Awaitable[dict]] | None = None
     answer_repairer: Callable[[str, list[dict], dict], Awaitable[str]] | None = None
     question_plan: dict | None = None
+    # None keeps ordinary questions on the base workflow. An empty tuple uses the review defaults.
+    visit_steps: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -574,6 +576,12 @@ def build_healthvault_agent_runtime(
             config.skill_names,
         )
         personal_resources = load_project_skill_resources(config.personal_skill_root, config.skill_names) if config.personal_skill_root else ()
+        review_resources = ()
+        if config.visit_steps is not None:
+            if not resources or any(step not in {"reconcile_labs", "group_sites", "match_advice"}
+                                    for step in config.visit_steps):
+                raise HealthVaultAgentRuntimeError("Unsupported visit workflow.")
+            review_resources = load_project_skill_resources(config.skill_root, ("HealthVault-Visit-Review",))
         components = build_healthvault_components(
             HealthVaultBootstrapConfig(
                 mode="read_only",
@@ -589,7 +597,9 @@ def build_healthvault_agent_runtime(
     except (ProjectSkillWhitelistError, HealthVaultBootstrapError) as exc:
         raise HealthVaultAgentRuntimeError(str(exc)) from exc
 
-    skill_prompt = format_project_skill_resources(resources)
+    skill_prompt = format_project_skill_resources((*resources, *review_resources))
+    if config.visit_steps:
+        skill_prompt += "\n用户已确认的整理顺序（以本次要求为准）　" + " → ".join(config.visit_steps)
     system_prompt = components.system_prompt + '\n' + FINAL_OUTPUT_GUIDANCE
     if config.task_memory_path is not None and not config.task_id:
         raise HealthVaultAgentRuntimeError("task_id is required for task memory.")
@@ -698,7 +708,9 @@ def build_healthvault_agent_runtime(
         "session_persistence_enabled": False,
         "agent_constructed": True,
         "live_chat_ready": True,
-        "project_skills": project_skills,
+        # Keep the primary evolution target distinct from this task-specific reference.
+        "project_skills": project_skills + project_skill_manifest(review_resources),
+        "visit_review_steps": list(config.visit_steps) if config.visit_steps is not None else None,
         "personal_skill_injected": bool(personal_guidance),
         "personal_skill_reason": personal_reason,
         "answer_verification_enabled": config.answer_verifier is not None,

@@ -3,7 +3,7 @@ import type { Evidence } from './EvidenceLocation'
 import { departments, flagText, flagged, followupStatus, rangeText, review, summary } from './visitReview'
 import type { Followup, Plan, Source } from './visitReview'
 import { FollowRoutine } from './Records'
-import {describe,filterRows,material,organize,specialties,stepNames,type Row,type Routine,type Step} from './archive'
+import {visitRows,describe,filterRows,material,organize,specialties,stepNames,type Row,type Routine,type Step} from './archive'
 export type { Plan } from './visitReview'
 
 type Open = (id:string,evidence?:Evidence)=>void
@@ -26,14 +26,14 @@ export function VisitSheet({plan,open,choose,followupsOnly=false,synthetic=false
   const tags=new Map(rows.filter(r=>r.report&&r.department).map(r=>[r.report!.report_id,r.department]))
   const view=review(plan,year,dept,attention,followupsOnly,tags)
   const {series,alerts,all,followups,questions,scope}=view
-  const scoped=attention?[]:filterRows(rows,dept,'','').filter(r=>!year||r.date.startsWith(year+'-'))
-  const materials=scoped.filter(r=>r.entry||r.notes||r.advice||r.findings.length||!r.report?.indicators.length)
+  const scoped=visitRows(filterRows(rows,dept,'','').filter(r=>!year||r.date.startsWith(year+'-')),all,attention)
+  const materials=attention?[]:scoped.filter(r=>r.entry||r.notes||r.advice||r.findings.length||!r.report?.indicators.length)
   const organized=organize(scoped,routine?.steps||[])
   if(materials.length){
     if(dept==='口腔科') questions.push('这次和上次涉及同一牙位吗？上次的处置和医嘱还需要确认什么，是否要带原片？')
     else if(!series.length)questions.push('这些记录里，哪些与本次就诊有关？是否还需要补带上次的处置记录或原片？')
-    questions.push(...organized.questions)
   }
+  questions.push(...organized.questions)
   const reports=new Set([...all.map(p=>p.report_id),...materials.map(r=>r.report?.report_id).filter(Boolean)]).size
   const output=[(synthetic?'合成示例\n':'')+summary(view),...organized.cards.flatMap(c=>[c.title,...c.lines]),
     ...materials.map(material),...(organized.cards.length?['同科不代表完成复查，同一部位也可能有多个病灶。']:[])].join('\n')

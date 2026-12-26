@@ -36,7 +36,9 @@ export const departments:Record<string, {codes:string[];question:string}> = {
     question:'是否需要结合以往影像报告或近期用药记录一起看？',
   },
   '血液科': {
-    codes:['white_blood_cells','hemoglobin','platelets','red_blood_cells','ferritin','hematocrit','mcv','mch','mchc','rdw_cv','neutrophil_count','lymphocyte_count'],
+    codes:['white_blood_cells','hemoglobin','platelets','red_blood_cells','ferritin','hematocrit','mcv','mch','mchc','rdw_cv','rdw_sd','mpv','pdw','plateletcrit','large_platelet_ratio',
+      'neutrophil_count','lymphocyte_count','monocyte_count','eosinophil_count','basophil_count',
+      'neutrophil_percentage','lymphocyte_percentage','monocyte_percentage','eosinophil_percentage','basophil_percentage'],
     question:'这几次血液检查有哪些需要放在同一天的其他项目里一起看？',
   },
 }

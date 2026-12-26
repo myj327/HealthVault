@@ -400,7 +400,7 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
     report_date = _date_in_text(date_quote[1]) if date_quote else None
     requested_date = str(model_payload.get("report_date") or "")
     if not model_payload.get("date_quote") and not requested_date:
-        dated = re.finditer(r"(?:报告日期|检查日期|检测日期|采样日期|report[_ ]date|examination date)\s*[:：]\s*(20\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?)(?!\d)", report_text, re.I)
+        dated = re.finditer(r"(?:报告日期|检查日期|检测日期|就诊日期|门诊日期|检查时间|报告时间|采样日期|report[_ ]date|examination date)\s*[:：]\s*(20\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?)(?!\d)", report_text, re.I)
         explicit_dates = {_date_in_text(match[1]) for match in dated} - {None}
         if len(explicit_dates) == 1:
             report_date = requested_date = explicit_dates.pop()
@@ -478,6 +478,8 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
         line for item in [*indicators, *findings, *clinical_items, *review_rows]
         for line in range(item["evidence"]["line_start"], item["evidence"].get("line_end", item["evidence"]["line_start"]) + 1)
     }
+    from healthvault.web.lab_grid import connect_table_labels
+    covered_lines.update(connect_table_labels(report_text, [*indicators, *review_rows]))
     other_findings = [
         {"status": "needs_review", "evidence": {"source_id": source_id, "line_start": number, "line_end": number, "quote": line}}
         for number, line in enumerate(report_text.splitlines(), start=1)

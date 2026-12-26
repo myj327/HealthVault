@@ -11,6 +11,7 @@ from agents.ui import quiet_agent_ui
 
 from healthvault.agent_runtime import HealthVaultAgentRuntimeConfig, build_healthvault_agent_runtime
 from healthvault.evolution.personal import PersonalSkillManager
+from healthvault.evolution.personal_prompt import CITATION_GUIDANCE_START, CITATION_GUIDANCE_END
 from healthvault.evolution.trace import TaskTraceRecorder
 from healthvault.evolution.verifier import CandidateVerifier
 from healthvault.model_config import HealthVaultModelConfig
@@ -33,7 +34,8 @@ class PersonalSkillUsageTests(unittest.IsolatedAsyncioTestCase):
         self.manager = PersonalSkillManager(self.project, self.root / "evolution", AsyncMock())
         self.service = self.manager.service("alice")
         self.baseline = hashlib.sha256(self.service.store.active_path.read_bytes()).hexdigest()
-        candidate = ACTIVE_SKILL.replace("1. Identify", "1a. Call query_health_timeline for a timeline request.\n1. Identify")
+        guidance = "\n".join((CITATION_GUIDANCE_START, "When asked for one source, include one returned record citation.", CITATION_GUIDANCE_END))
+        candidate = ACTIVE_SKILL.replace("1. Identify", guidance+"\n1. Identify")
         verification = CandidateVerifier("HealthVault-Task-Execution").verify_content(candidate, action="evolve", active_content=ACTIVE_SKILL)
         release = self.service.store.publisher.publish_content(candidate, action="evolve", verification=verification, approved=True)
         self.assertEqual("published", release.status)
@@ -101,13 +103,14 @@ class PersonalSkillUsageTests(unittest.IsolatedAsyncioTestCase):
     async def denied_runtime(self,task,*,model_failure=False):
         database = self.root/f'{task}.sqlite3'
         seed_profile(SQLiteHealthRecordRepository(database),'alice')
+        question = "查询报告时间线，只引用一个来源。"
         with patch.object(agent_module.openai,'AsyncOpenAI',return_value=MagicMock()),quiet_agent_ui():
             runtime = build_healthvault_agent_runtime(HealthVaultAgentRuntimeConfig(
                 context=RuntimeContext('alice',f'request-{task}'),database_path=database,
                 model_config=HealthVaultModelConfig('openai-compatible','synthetic-model','https://invalid.local/v1','synthetic-key'),
                 skill_root=self.project,skill_names=('HealthVault-Task-Execution',),
                 personal_skill_root=self.manager.injectable_root('alice'),evolution_root=self.service.root,
-                task_id=task,signal_context=signal_context('passed')))
+                task_id=task,question_plan={'original_question':question},signal_context=signal_context('passed')))
             original_outcome = runtime.agent._record_tool_outcome
             calls = 0
             async def fake_model():
@@ -128,9 +131,9 @@ class PersonalSkillUsageTests(unittest.IsolatedAsyncioTestCase):
                 return {'choices':[{'message':message}],'usage':{'prompt_tokens':10,'completion_tokens':5}}
             runtime.agent._call_openai_stream = fake_model
             if model_failure:
-                with self.assertRaises(RuntimeError): await runtime.run('查询报告时间线。')
+                with self.assertRaises(RuntimeError): await runtime.run(question)
             else:
-                await runtime.run('查询报告时间线。')
+                await runtime.run(question)
             self.assertEqual(original_outcome,runtime.agent._record_tool_outcome)
         self.assertTrue(runtime.manifest['personal_skill_injected'])
         path = runtime.trace_recorder.trace_path

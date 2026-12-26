@@ -79,7 +79,7 @@ def bind_preview_evidence(preview: dict[str, Any], text: str, blocks: list[dict[
         except ValueError: pass
     date_field = None
     if date_matches:
-        dated = next((match for match in date_matches if re.search(r'(?:报告日期|检查日期|检测日期|采样日期|report[_ ]date|examination date)\s*[:：]\s*$',text[max(0,match.start()-30):match.start()],re.I)),date_matches[0])
+        dated = next((match for match in date_matches if re.search(r'(?:报告日期|检查日期|检测日期|就诊日期|门诊日期|检查时间|报告时间|采样日期|report[_ ]date|examination date)\s*[:：]\s*$',text[max(0,match.start()-30):match.start()],re.I)),date_matches[0])
         date_field = {'span_start':dated.start(),'span_end':dated.end(),'text':dated.group(),'regions':regions(dated.start(),dated.end())}
         preview['report'].setdefault('evidence',{})['report_date'] = date_field
     for item in [*preview.get('indicators', []), *preview.get('review_rows', []), *preview.get('imaging_findings', []), *preview.get('clinical_items', []), *preview.get('other_findings', [])]:

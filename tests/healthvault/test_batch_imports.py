@@ -171,6 +171,19 @@ class BatchImportTests(unittest.TestCase):
             self.assertTrue(all(item["status"] == "ready" for item in rows.values()))
             self.assertEqual(2, self.controller.process_image.call_count)
 
+    def test_new_upload_opens_directly_in_local_review_without_confirming(self):
+        self.controller.process_image = Mock(return_value={
+            "text": "项目 缩写 结果 单位 参考值\n白细胞\nWBC 5 10^9/L 4-9\nHCT 40 % 30-50\nPLT 150 10^9/L",
+            "blocks": [], "confidence": {},
+        })
+        self.client.post(IMPORTS, files=files(4))
+        item = self.complete(1)["synthetic-4.png"]
+        draft = self.client.get(f"/api/drafts/{item['token']}?profile_id=batch-a").json()
+        self.assertEqual(3, len(draft["review_preview"]["indicators"]))
+        self.assertFalse(draft["review_preview"]["can_confirm"])
+        self.assertIsNone(draft["preview_sha256"])
+        self.app.state.model_extractor.assert_not_called()
+
     def test_review_confirmation_is_explicit_idempotent_and_updates_queue_token(self):
         self.client.post(IMPORTS, files=files(4))
         item = self.complete(1)["synthetic-4.png"]

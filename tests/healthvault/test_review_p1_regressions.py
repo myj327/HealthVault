@@ -132,7 +132,13 @@ class ReviewP1RegressionTests(unittest.TestCase):
                             message = {"role": "assistant", "content": text, "tool_calls": None}
                         return {"choices": [{"message": message}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
                     runtime.agent._call_openai_stream = fake_model
-                    await runtime.run("请用简洁中文显示已确认报告的时间线。")
+                    # Repeated forged or absent citations are stopped at the delivery gate.
+                    # Their persisted traces must still be marked failed and excluded below.
+                    if index < 3:
+                        await runtime.run("请用简洁中文显示已确认报告的时间线。")
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "completion conditions remain unsatisfied"):
+                            await runtime.run("请用简洁中文显示已确认报告的时间线。")
                     observations.append(observation_from_persisted_trace(runtime.trace_recorder.trace_path))
             self.assertEqual(["passed"] * 3 + ["failed"] * 2, [item.validator_status for item in observations])
             cards = eligible_cards((await SignalExtractor().extract(observations)).cards)

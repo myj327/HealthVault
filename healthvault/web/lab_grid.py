@@ -86,7 +86,16 @@ def blood_table(text, blocks, original, source_id):
             span = ref.end() if ref else unit_match.end() if unit_match else 0
             quote = s[m.start():m.end()+number.end()+span].rstrip()
             details = {"source_id":source_id,"line_start":line_no,"line_end":line_no,"quote":quote}
-            item = {"code":code or name,"display_name":spec.display_name if spec else "红细胞分布宽度（"+name+"）",
+            # Keep an exact, editable cell boundary. A trailing clipped number must
+            # not become a second value or a reference interval on the next edit.
+            residue = tail[span:]
+            fragment = re.fullmatch(r'[\s↑↓×*+|,，:：I]*(?:fL\s*)?(?:\d+(?:\.\d*)?(?:[-~～—–]\d*)?)?\s*', residue, re.I)
+            if not unit_match and name != "RDW-SC" and re.search(r"[a-zA-Z%/]", residue):
+                fragment = None
+            cell_text = s[m.start():end].rstrip() if fragment else quote
+            editor = {"uncertain_tail": not bool(fragment), "abbr": name, "raw": cell_text, "start": line.start()+m.start(),
+                      "value": number[1], "expected_unit": unit}
+            item = {"editor": editor, "code":code or name,"display_name":spec.display_name if spec else "红细胞分布宽度（"+name+"）",
                     "value":value,"unit":unit if unit_match else "",
                     "reference_range":{"lower":lo,"upper":hi},"flag":"unknown","evidence":details}
             if not unit_match or not spec:
@@ -99,3 +108,27 @@ def blood_table(text, blocks, original, source_id):
                 item["range_note"] = "右侧可能截断" if edge or re.search(r'\d+[.-]*\s*$',tail) else "未见完整范围"
             valid.append(item)
     return valid,partial
+
+
+def connect_table_labels(text, rows):
+    """Associate only a unique adjacent matching name, never a value by proximity."""
+    names = {
+        "white_blood_cells": {"白细胞"}, "red_blood_cells": {"红细胞"},
+        "mch": {"平均血红蛋白含量", "平均红细胞血红蛋白含量"},
+        "mchc": {"平均血红蛋白浓度"},
+    }
+    covered = set()
+    if not rows:
+        return covered
+    for n, raw in enumerate(text.splitlines(), 1):
+        label = re.sub(r"\s+", "", raw)
+        if re.fullmatch(r"(?:项目缩写结果单位参考(?:值|范围))+", label):
+            covered.add(n)
+            continue
+        adjacent = [row for row in rows if row.get("editor")
+                    and abs(row["evidence"]["line_start"] - n) == 1
+                    and (label == row["display_name"] or label in names.get(row["code"], ()))]
+        if len(adjacent) == 1 and "source_label" not in adjacent[0]:
+            adjacent[0]["source_label"] = label
+            covered.add(n)
+    return covered

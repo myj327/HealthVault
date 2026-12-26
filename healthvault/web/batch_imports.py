@@ -51,7 +51,7 @@ def file_draft(profile_id: str, filename: str, raw: bytes, kind: str) -> Draft:
     return Draft(
         token=secrets.token_urlsafe(32), profile_id=profile_id, source_id=f"{kind}:{digest}",
         report_text="", input_kind=kind, image_bytes=raw, image_filename=Path(filename).name,
-        image_media_type=media_type, image_sha256=digest, auto_extract=True,
+        image_media_type=media_type, image_sha256=digest, auto_extract=False,
     )
 
 

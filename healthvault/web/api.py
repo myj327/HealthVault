@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import re
 import secrets
 import threading
@@ -86,6 +87,7 @@ class ConfirmInput(StrictModel):
     report_text: str
     preview_sha256: str
     acknowledged: bool
+    remember_layout: bool = False
 
 
 class AnswerInput(StrictModel):
@@ -313,6 +315,9 @@ def create_app(
         app.state.read_only_tools = None
     app.state.drafts_lock = threading.RLock()
     task_database = app.state.controller.record_repository.database_path
+    from healthvault.web.lab_skill import LabReviewSkill
+    task_database.parent.mkdir(parents=True, exist_ok=True)
+    app.state.lab_skill = LabReviewSkill(task_database.with_name(task_database.stem + "-lab-rules.sqlite3"))
     app.state.draft_store = DraftStore(task_database.with_name(task_database.stem + "-uploads.sqlite3"))
     app.state.agent_task_path = task_database.with_name(task_database.stem + "-agent-tasks.sqlite3")
     app.state.agent_tasks = WebAgentTaskStore(app.state.agent_task_path)
@@ -461,6 +466,11 @@ def create_app(
             raise HTTPException(exc.status_code, str(exc)) from exc
         active_skill = app.state.skill_root / ACTIVE_SKILL_NAME / "SKILL.md"
         skill_names = (ACTIVE_SKILL_NAME,) if active_skill.is_file() else ()
+        from healthvault.web.archive import needs_visit_review
+        visit_steps = None
+        if (skill_names and needs_visit_review(prompt) and
+                (app.state.skill_root / "HealthVault-Visit-Review" / "SKILL.md").is_file()):
+            visit_steps = app.state.visit_steps(profile_id)
         signal_context = _skill_signal_context(prompt) if prompt is not None else None
         trace_task_id = _trace_task_id(profile_id, task_id)
         personal_service = app.state.personal_skills.service(profile_id)
@@ -495,6 +505,7 @@ def create_app(
             allow_web_search=allow_web_search,
             skill_root=app.state.skill_root,
             skill_names=skill_names,
+            visit_steps=visit_steps,
             evolution_root=(personal_service.root if skill_names and prompt is not None else None),
             personal_skill_root=app.state.personal_skills.injectable_root(profile_id) if skill_names else None,
             signal_context=signal_context,
@@ -636,13 +647,34 @@ def create_app(
         # Show a local-only, non-confirmable reading on first open, including older drafts.
         if (draft.input_kind in {"image", "pdf"} and draft.report_text.strip()
                 and not draft.archived_at and draft.processing_status != "confirmed"
-                and not draft.auto_extract and "report_id:" not in draft.report_text):
+                and (not draft.auto_extract or draft.preview_state is None)
+                and "report_id:" not in draft.report_text):
             local = build_natural_preview(draft.source_id, draft.report_text, {},
                                           blocks=draft.ocr_blocks, original_text=draft.original_text)
             if public["preview"] != local:
                 public["review_preview"] = local
                 public["preview_sha256"] = None
+        public["lab_suggestions"] = app.state.lab_skill.suggest(draft, public.get("review_preview") or public["preview"])
         return public
+
+    @app.get("/api/lab-rules")
+    def review_rules(request: Request):
+        return {"rules": app.state.lab_skill.rules(request.state.auth.user.profile_id)}
+
+    @app.delete("/api/lab-rules/{layout}/{source}")
+    def forget_rule(layout: str, source: str, request: Request):
+        app.state.lab_skill.forget(request.state.auth.user.profile_id, layout, source)
+        return review_rules(request)
+
+    @app.post("/api/drafts/{token}/local-preview")
+    def local_preview(token: str, body: DraftUpdateInput, request: Request):
+        require_profile(request, body.profile_id)
+        draft = owned_draft(token, body.profile_id)
+        if draft.archived_at or draft.processing_status == "confirmed":
+            raise HTTPException(409, "请先打开待核对草稿。")
+        # Stateless: local field edits never change the saved draft or issue a confirmation hash.
+        return build_natural_preview(draft.source_id, body.report_text, {},
+                                     blocks=draft.ocr_blocks, original_text=draft.original_text)
 
     def organize_draft(token: str, action: Literal['archive', 'restore'], request: Request) -> dict[str, Any]:
         with app.state.drafts_lock:
@@ -839,6 +871,12 @@ def create_app(
             draft.processing_status = "confirmed"
             save_draft(draft)
             result["calendar_sync"] = app.state.controller.sync_calendar(draft.profile_id)
+            if body.remember_layout and draft.preview_state.get("input_kind") == "natural":
+                try:
+                    result["learned_count"] = app.state.lab_skill.learn(draft)
+                except sqlite3.Error:
+                    # The report is already saved. A skill storage error must not invite a retry.
+                    result["learning_failed"] = True
             return result
 
     def calendar_result(result: dict[str, Any]) -> dict[str, Any]:

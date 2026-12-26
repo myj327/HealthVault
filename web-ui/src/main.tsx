@@ -5,6 +5,7 @@ import './styles.css'
 import './enhancements.css'
 import './workspace.css'
 import './records.css'
+import './review.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode><App /></React.StrictMode>,

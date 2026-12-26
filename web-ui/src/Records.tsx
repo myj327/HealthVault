@@ -115,7 +115,7 @@ export function FollowRoutine({routine,update,rows}:{rows:Row[];routine:Routine;
   return <details className="hx-skill vr-interactive"><summary>调整整理方式{routine.steps.length?' · 已记住 '+routine.steps.length+' 项':''}</summary>
     <p>只记住整理步骤。下次打开会根据新资料重新整理。</p>
     <label>用一句话纠正步骤
-      <input type="text" maxLength={180} placeholder="先按部位和左右分开影像，再列医嘱和同科后续材料"
+      <input type="text" maxLength={180} placeholder="先找反复异常的指标，再列医嘱和同科后续材料"
         value={note} onChange={e=>setNote(e.target.value)}/>
     </label>
     {note.trim()&&(proposal?<div className="hx-proposal">

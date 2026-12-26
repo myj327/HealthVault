@@ -1,4 +1,4 @@
-export type Evidence = { quote?: string; line_start?: number; span_start?: number; span_end?: number; regions?: Region[]; fields?: Record<string, { text: string; regions?: Region[] }> }
+export type Evidence = { quote?: string; line_start?: number; span_start?: number; span_end?: number; regions?: Region[]; fields?: Record<string, { text: string; span_start?:number; span_end?:number; regions?: Region[] }> }
 type Region = { page?: number; row_index?: number; column_index?: number; polygon: number[][]; page_width?: number; page_height?: number; corrected_text?: boolean }
 export default function EvidenceLocation({ evidence, imageUrl, pdf = false }: { evidence: Evidence; imageUrl?: string | null; pdf?: boolean }) {
   const regions = evidence.regions || []
