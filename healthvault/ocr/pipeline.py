@@ -61,7 +61,7 @@ class OCRPipeline:
                 ) from exc
         return self._engine
 
-    def process(self, image_bytes: bytes, filename: str) -> dict[str, Any]:
+    def process(self, image_bytes: bytes, filename: str, *, _allow_zoom: bool = True) -> dict[str, Any]:
         if not isinstance(image_bytes, bytes) or not image_bytes:
             raise OCRProcessingError("图片内容为空，无法执行本地 OCR。")
         extension = Path(filename).suffix.lower()
@@ -94,10 +94,8 @@ class OCRPipeline:
                 media_type=SUPPORTED_EXTENSIONS[extension],
             )
             restore_blocks(payload["blocks"], preparation)
-            from healthvault.web.evidence import layout_blocks
-            payload["text"], payload["blocks"] = layout_blocks(payload["blocks"])
-            payload["text_sha256"] = _sha256_text(payload["text"])
             payload["preprocessing"] = preparation
+            self._layout(payload, image_bytes, _allow_zoom)
         except OCRProcessingError:
             raise
         except Exception as exc:
@@ -107,6 +105,19 @@ class OCRPipeline:
         temporary_path.write_text(_canonical_json(payload), encoding="utf-8", newline="\n")
         temporary_path.replace(artifact_path)
         return self._with_artifact_paths(payload, artifact_dir, reused=False)
+
+    def _layout(self, payload, image_bytes, allow_zoom=True):
+        from healthvault.web.evidence import layout_blocks
+        payload["text"], payload["blocks"] = layout_blocks(payload["blocks"])
+        payload["text_sha256"] = _sha256_text(payload["text"])
+        payload["layout_version"] = 2
+        if allow_zoom:
+            try:
+                from healthvault.ocr.unit_review import magnify_if_needed
+                magnify_if_needed(self, image_bytes, payload)
+            except Exception:
+                # Optional rereading must never destroy a successful first pass.
+                payload["unit_review"] = {"status": "unavailable"}
 
     def _build_payload(
         self,
@@ -205,6 +216,9 @@ class OCRPipeline:
                 raise ValueError("OCR blocks are missing")
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise OCRProcessingError(f"已有 OCR artifact 无效：{exc}") from exc
+        if payload.get("layout_version", 1) < 2:
+            # Reflow a previously cached result without overwriting a saved draft.
+            self._layout(payload, image_bytes)
         return self._with_artifact_paths(payload, artifact_dir, reused=True)
 
     @staticmethod

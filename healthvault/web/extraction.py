@@ -23,8 +23,8 @@ SIZE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 FINDING_NAMES = {"斑块": "plaque", "plaque": "plaque", "结节": "nodule", "nodule": "nodule", "肌瘤": "fibroid", "fibroid": "fibroid"}
-SITES = ("颈总动脉", "颈内动脉", "颈动脉", "主动脉", "冠状动脉", "股动脉", "下肢动脉", "血管", "carotid", "甲状腺", "乳腺", "子宫", "肺", "肝", "肾", "卵巢", "颈部", "thyroid", "breast", "uterus", "lung", "liver", "kidney")
-LOCATIONS = ("前壁", "后壁", "宫底", "上叶", "下叶", "上极", "下极", "左叶", "右叶", "峡部")
+SITES = ("颈总动脉", "颈内动脉", "颈外动脉", "头臂干", "锁骨下动脉", "椎动脉", "颈动脉", "主动脉", "冠状动脉", "股动脉", "下肢动脉", "血管", "carotid", "甲状腺", "乳腺", "子宫", "肺", "肝", "肾", "卵巢", "颈部", "thyroid", "breast", "uterus", "lung", "liver", "kidney")
+LOCATIONS = ("分叉处", "前壁", "后壁", "宫底", "上叶", "下叶", "上极", "下极", "左叶", "右叶", "峡部")
 
 
 def extract_with_model(report_text: str, *, profile_id: str = "web") -> dict[str, Any]:
@@ -241,6 +241,14 @@ def _normalize_indicator(candidate: Any, report_text: str, source_id: str) -> tu
     }, None
 
 
+def _vessel_site(quote):
+    """Retain the reported vascular scope instead of naming one vessel from a list."""
+    match = re.match(r"((?:双侧|左侧|右侧|头臂干)[^，,。；;：:\d]{0,60}?)(?:可见|探及)", quote)
+    if match and re.search(r"动脉|头臂干", match[1]) and re.search(r"双侧|、|及|和", match[1]):
+        return match[1]
+    return ""
+
+
 def _normalize_finding(candidate: Any, report_text: str, source_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     if not isinstance(candidate, dict):
         return None, _warning("invalid_finding", "模型返回了无效影像候选。")
@@ -292,6 +300,10 @@ def _normalize_finding(candidate: Any, report_text: str, source_id: str) -> tupl
     ), None)
     if size_match is None:
         return None, _warning("unverified_finding", "影像尺寸与原文中的同一组数值不一致。", quote)
+    if finding_type == "plaque" and (scope := _vessel_site(quote)):
+        body_site, location, laterality = scope, "", "unspecified"
+    if "双侧" in quote or ("左" in quote and "右" in quote):
+        laterality = "unspecified"
     if laterality == "left" and not ("左" in quote or "left" in quote.casefold()):
         laterality = "unspecified"
     if laterality == "right" and not ("右" in quote or "right" in quote.casefold()):
@@ -322,10 +334,11 @@ def _imaging_phrases(text: str):
             site = next((s for s in SITES if s in quote.lower()), "")
             left = "左" in quote or "left" in quote.lower()
             right = "右" in quote or "right" in quote.lower()
-            side = "unspecified" if left == right else "left" if left else "right"
+            scope = _vessel_site(quote) if "plaque" in kinds else ""
+            side = "unspecified" if scope or left == right or "双侧" in quote else "left" if left else "right"
             yield number, quote, {
-                "finding_type": kinds.pop(), "body_site": site, "laterality": side,
-                "location": next((name for name in LOCATIONS if name in quote), ""),
+                "finding_type": kinds.pop(), "body_site": scope or site, "laterality": side,
+                "location": "" if scope else next((name for name in LOCATIONS if name in quote), ""),
             }
 
 
@@ -396,6 +409,8 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
         model_payload = {}
     issues: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
+    if any(b.get("panel_index") == 1 for b in blocks or []):
+        issues.append({"code": "multiple_report_panels", "message": "图中有左右两份超声报告。请分开裁剪上传，避免把两份结论合在一起。"})
     date_quote = _line_for_quote(report_text, model_payload.get("date_quote"))
     report_date = _date_in_text(date_quote[1]) if date_quote else None
     requested_date = str(model_payload.get("report_date") or "")
@@ -472,7 +487,9 @@ def build_natural_preview(source_id: str, report_text: str, model_payload: dict[
         clinical_context={"source_type": "ocr_edited" if original_text and original_text != report_text else "ocr" if blocks else "text", "ocr_blocks": blocks or []},
     )]
     if not indicators and not findings and not clinical_items:
-        issues.append({"code": "no_verified_fields", "message": "尚未抽取到可核对的指标、影像尺寸或明示临床项目。"})
+        message = ("目前只有待核对的项目。请对照原件核实缩写和单位，再更新预览。" if review_rows
+                   else "尚未抽取到可核对的指标、影像尺寸或明示临床项目。")
+        issues.append({"code": "no_verified_fields", "message": message})
     review_rows = [r for r in review_rows if _indicator_scope(r, report_text, report_date) != 'historical']
     covered_lines = {
         line for item in [*indicators, *findings, *clinical_items, *review_rows]

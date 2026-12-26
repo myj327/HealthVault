@@ -26,6 +26,9 @@ export function EditDialog({target,text,apply,cancel}:{target:Selection;text:str
       <h3 id="hv-edit-title">{row?'修改 · '+row.display_name:'补录检验项目'}</h3>
       {row&&<p>当前文字　{row.editor?.raw||row.evidence?.quote}</p>}
       {target.hint&&<p className="hx-warning">已按你的同版式核对记录预填缩写和单位，请核实本次原件。数值来自本次识别。</p>}
+      {row?.editor?.observed_abbr&&<p className="hx-warning">{row.reason}。请对照原件确认后再应用。</p>}
+      {row?.unit_suggestion&&<button type="button" className="subtle-button"
+        onClick={()=>setFields({...fields,unit:row.unit_suggestion||''})}>预填放大识别的 {row.unit_suggestion}，请核对</button>}
       <div>{([['name',row?.editor?'项目缩写':'检查项目',row?.editor?'例如 WBC':'按报告填写中文名称'],
         ['value','检查结果','只填数字'],['unit','单位',row?.editor?.expected_unit?'核对是否为 '+row.editor.expected_unit:'例如 mmol/L'],
         ['range','参考范围（可留空）','例如 4-10']] as const).map(([key,label,hint])=>

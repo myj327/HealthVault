@@ -54,7 +54,7 @@ class Entry(Label):
 
 class Routine(Form):
     version: int = Field(ge=0)
-    steps: list[Literal["match_advice", "group_sites", "reconcile_labs"]] = Field(max_length=3)
+    steps: list[Literal["match_advice", "group_sites", "reconcile_labs", "review_plaque_scope"]] = Field(max_length=4)
 
     @model_validator(mode="after")
     def unique_steps(self):

@@ -578,7 +578,7 @@ def build_healthvault_agent_runtime(
         personal_resources = load_project_skill_resources(config.personal_skill_root, config.skill_names) if config.personal_skill_root else ()
         review_resources = ()
         if config.visit_steps is not None:
-            if not resources or any(step not in {"reconcile_labs", "group_sites", "match_advice"}
+            if not resources or any(step not in {"reconcile_labs", "group_sites", "match_advice", "review_plaque_scope"}
                                     for step in config.visit_steps):
                 raise HealthVaultAgentRuntimeError("Unsupported visit workflow.")
             review_resources = load_project_skill_resources(config.skill_root, ("HealthVault-Visit-Review",))

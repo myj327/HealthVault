@@ -25,7 +25,7 @@ def _pattern(draft):
     signature = hashlib.sha256("|".join([header, *abbrs]).encode()).hexdigest()
     # Only a missing unit or a narrow known transcription ambiguity is eligible.
     def eligible(row):
-        if row["editor"].get("uncertain_tail"):
+        if row["editor"].get("uncertain_tail") or row["editor"].get("observed_abbr"):
             return False
         raw = row["editor"]["raw"]
         rest = raw[raw.index(row["editor"]["value"])+len(row["editor"]["value"]):]

@@ -3,8 +3,8 @@ import type {Observation} from './visitReview'
 
 export type Hint={layout:string;source:string;target:string;abbr:string;unit:string;confirmations:number}
 export type ResultRow=Pick<Observation,'display_name'|'value'|'unit'|'code'|'reference_range'> & {
-  flag?:string;range_note?:string;evidence?:Evidence;reason?:string;source_label?:string
-  editor?:{abbr:string;value:string;raw:string;expected_unit:string;start:number;uncertain_tail?:boolean}
+  flag?:string;range_note?:string;evidence?:Evidence;reason?:string;source_label?:string;unit_suggestion?:string
+  editor?:{abbr:string;observed_abbr?:string;value:string;raw:string;expected_unit:string;start:number;uncertain_tail?:boolean}
 }
 export type Cells={name:string;value:string;unit:string;range:string}
 

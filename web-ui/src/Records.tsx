@@ -115,13 +115,14 @@ export function FollowRoutine({routine,update,rows}:{rows:Row[];routine:Routine;
   return <details className="hx-skill vr-interactive"><summary>调整整理方式{routine.steps.length?' · 已记住 '+routine.steps.length+' 项':''}</summary>
     <p>只记住整理步骤。下次打开会根据新资料重新整理。</p>
     <label>用一句话纠正步骤
-      <input type="text" maxLength={180} placeholder="先找反复异常的指标，再列医嘱和同科后续材料"
+      <input type="text" maxLength={180} placeholder={rows.filter(r=>r.findings.some(f=>f.label==='斑块'&&f.size)).length>=2?'我看不出两次斑块量的是不是同一处':'先找反复异常的指标，再列医嘱和同科后续材料'}
         value={note} onChange={e=>setNote(e.target.value)}/>
     </label>
     {note.trim()&&(proposal?<div className="hx-proposal">
       <b>试排结果　{proposal.steps.map(s=>stepNames[s]).join(' → ')}</b>
       <p>核对分组从 {proposal.before} 组变为 {proposal.preview.length} 组。只保存步骤，不保存这句话。</p>
       {proposal.preview.map((c,i)=><div key={i}><strong>{c.title}</strong>{c.lines.map((l,j)=><p key={j}>{l}</p>)}</div>)}
+      {proposal.steps.includes('review_plaque_scope')&&proposal.questions.map(q=><p key={q}>{q}</p>)}
       <button className="primary-button" disabled={saving} onClick={()=>void revise(proposal.steps)}>采用并记住</button>
     </div>:<p>未得到可试排的新步骤。请确认当前有对应材料，或直接选择下列操作。</p>)}
     {(Object.keys(stepNames) as Step[]).map(step=><label key={step}><input type="checkbox" disabled={saving} checked={routine.steps.includes(step)}

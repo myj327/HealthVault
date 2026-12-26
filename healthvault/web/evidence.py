@@ -6,6 +6,46 @@ import re
 from typing import Any
 
 
+def _measurement_wrap(previous, current):
+    """Join only a broken measurement, on adjacent lines within the same panel."""
+    if not previous or not current or len(previous) != 1 or len(current) != 1:
+        return False
+    page, top, left, height, a = previous[0]
+    next_page, y, x, h, b = current[0]
+    if (page != next_page or a.get("panel_index") != b.get("panel_index")
+            or not a.get("polygon") or not b.get("polygon") or not 0 < y-top < 2*max(height, h)):
+        return False
+    lead, tail = str(a['text']).strip(), str(b['text']).strip()
+    if abs(x-left) > 2*min(height,h):
+        # A hanging indent starts under the first character after a section label.
+        label = re.match(r"(?:超声|检查|影像)所见[:：]\s*", lead)
+        width = max(p[0] for p in a["polygon"])-left
+        if not label or abs(x-left-width*label.end()/len(lead)) > min(height,h):
+            return False
+    number = r"\d+(?:\.\d+)?"
+    unit = r"\s*(?:mm|cm|毫米|厘米)(?![A-Za-z/])"
+    by = r"\s*[*×xX]\s*"
+    if (re.search(r"(?:斑块|结节|肌瘤).*?(?:mm|cm)[（(]测值仅供$", lead, re.I)
+            and re.match(r"参考[）)]", tail)):
+        return True
+    if re.search(r"(?:斑块|结节|肌瘤)[^。；;]*较$", lead):
+        return bool(re.match(r"大(?:者)?(?:范围|大小)?约\s*"+number+by+number+unit, tail, re.I))
+    prefix = r"(?:范围约|大小约|约|见)\s*"+number
+    return bool((re.search(prefix+r"$", lead) and re.match(by+number+unit, tail, re.I))
+                or (re.search(prefix+by+r"$", lead) and re.match(number+unit, tail, re.I)))
+
+
+def _panel_cuts(rows):
+    """Two separate findings headers on the same baseline indicate two reports."""
+    cuts = {}
+    for row in rows:
+        headers = sorted((x, h) for _, _, x, h, b in row
+                         if re.fullmatch(r"超声(?:所见|特征|表现)\s*[:：]?", str(b.get('text', '')).strip()))
+        if len(headers) == 2 and headers[1][0]-headers[0][0] > 8*max(h for _, h in headers):
+            cuts[row[0][0]] = headers[1][0]-2*headers[1][1]
+    return cuts
+
+
 def layout_blocks(blocks: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
     """Group physical rows/cells and preserve text offsets for every block."""
     from healthvault.web.extraction import _indicator_label
@@ -22,8 +62,24 @@ def layout_blocks(blocks: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any
             rows[-1].append(item)
         else:
             rows.append([item])
+    cuts = _panel_cuts(rows)
+    if cuts:
+        panels = {}
+        for row in rows:
+            partition = {}
+            for item in row:
+                page = item[0]
+                panel = int(page in cuts and item[2] >= cuts[page])
+                if page in cuts:
+                    item[4]['panel_index'] = panel
+                partition.setdefault((page, panel), []).append(item)
+            for key, cells in partition.items():
+                panels.setdefault(key, []).append(cells)
+        rows = [r for key in sorted(panels) for r in panels[key]]
     output = []; text_parts = []; offset = 0
     for row_index, row in enumerate(rows, 1):
+        join = row_index > 1 and _measurement_wrap(rows[row_index-2], row)
+        column_index = 0
         row.sort(key=lambda item: item[2])
         groups: list[list[tuple]] = [[]]
         for item in row:
@@ -33,11 +89,14 @@ def layout_blocks(blocks: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any
                 groups.append([])
             groups[-1].append(item)
         for group in groups:
-            for column_index, item in enumerate(group, 1):
+            for cell_index, item in enumerate(group, 1):
                 block = item[4]; text = str(block.get('text', '')).strip()
                 if not text:
                     continue
-                separator = '\n' if text_parts and column_index == 1 else ' ' if text_parts else ''
+                column_index += 1
+                separator = '\n' if cell_index == 1 else ' '
+                if not text_parts or join:
+                    separator = ''
                 text_parts.append(separator + text); offset += len(separator)
                 block.update(block_id=f"P{item[0]}-R{row_index}-C{column_index}", row_index=row_index,
                              column_index=column_index, span_start=offset, span_end=offset+len(text), text=text)

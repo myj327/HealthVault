@@ -41,7 +41,7 @@ class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
             return {'choices': [{'message': message}], 'usage': {'prompt_tokens': 10, 'completion_tokens': 5}}
         runtime.agent._call_openai_stream = AsyncMock(side_effect=response)
 
-    def endpoint(self, *, initial=SHORT, repair='full', failure=None, enabled=True):
+    def endpoint(self, *, initial=SHORT, repair='full', failure=None, enabled=True, span_replay=True):
         from healthvault.infrastructure.sqlite_health_records import SQLiteHealthRecordRepository
         from healthvault.web.api import AgentMessageInput, create_app
         controller = SimpleNamespace(record_repository=SQLiteHealthRecordRepository(self.root / 'web.sqlite3'),
@@ -50,21 +50,34 @@ class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
 
         def generate(q, mode, evidence):
             self.drafts.append(copy.deepcopy(evidence))
-            claims = [{'text': 'A1C用于监测。', 'citation_id': 'HVK:test:a', 'point_ids': ['P1']}]
+            self.assertEqual('knowledge', mode)
+            claims = [{'text': 'A1C用于监测。', 'citation_id': 'HVK:test:a'}]
             if repair == 'full':
-                claims.append({'text': 'A1C反映三个月。', 'citation_id': 'HVK:test:a', 'point_ids': ['P2']})
-            draft = {'status': 'answered', 'claims': claims, 'point_evidence': [
-                {'point_id': 'P1', 'evidence_ids': ['S1-detail-1']},
-                {'point_id': 'P2', 'evidence_ids': ['S1-detail-2']}]}
+                claims.append({'text': 'A1C反映三个月。', 'citation_id': 'HVK:test:a'})
+            draft = {'status': 'answered', 'claims': claims}
             return answer_with_model(q, mode, evidence, query=lambda *_a, **_k: json.dumps(draft))
 
         def verify(_prompt, data, **_kwargs):
             self.reviews.append(copy.deepcopy(data))
+            if not span_replay:
+                return ({'supported': True, 'complete': False, 'answer': FULL}
+                        if data['answer'] == SHORT else {'supported': True, 'complete': True})
             checked = review(data, missing=failure in {'missing', 'mixed'},
                              unsupported=failure == 'mixed' or failure == 'unsupported' and len(self.reviews) == 1)
             if failure == 'protocol':
                 checked['protocol'] = 'fact_span_v1'
             return checked
+
+        if span_replay:
+            # TASK-108 used point/span verification. Replay that contract explicitly.
+            from healthvault.web.answer_validation import verify_answer
+            from healthvault.web.question_plan import create_question_plan
+
+            def verify_spans(question, text, sources, **kwargs):
+                return verify_answer(question, text, sources, audit_coverage=True,
+                                     required_points=create_question_plan(question)['points'], **kwargs)
+
+            self.stack.enter_context(patch('healthvault.web.answer_validation.verify_grounded_answer', verify_spans))
 
         app = create_app(controller, model_answerer=generate, model_answer_verifier=verify,
                          auto_plan_suggestions=False, answer_repair_enabled=enabled,
@@ -85,6 +98,19 @@ class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
         self.stack.enter_context(patch('healthvault.agent_runtime.build_healthvault_agent_runtime', side_effect=build))
         return app, lambda: endpoint('alice', 'repair', AgentMessageInput(
             prompt=QUESTION, expected_version=0, model_consent=True))
+
+    async def test_current_web_protocol_rechecks_correction_before_saving(self):
+        app, run = self.endpoint(span_replay=False)
+        reply = await run()
+        self.assertTrue(reply['verification']['passed'])
+        self.assertEqual(1, len(self.drafts))
+        self.assertEqual(FULL, self.drafts[0]['answer_repair']['suggested_answer'])
+        self.assertEqual(2, len(self.reviews))
+        self.assertEqual(SHORT, self.reviews[0]['answer'])
+        self.assertEqual(self.reviews[0]['sources'], self.reviews[1]['sources'])
+        self.assertEqual(FULL.replace('\n', '\n\n'), self.reviews[1]['answer'])
+        self.assertEqual(self.reviews[1]['answer'], reply['answer'])
+        self.assertEqual(reply['answer'], app.state.agent_tasks.get('alice', 'repair')['dialogue'][-1]['text'])
 
     async def test_web_omission_repair_uses_current_evidence_and_saves_only_verified_answer(self):
         app, run = self.endpoint()

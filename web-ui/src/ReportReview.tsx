@@ -32,18 +32,20 @@ export function ResultTable({items,url,pdf,edit,hints=[]}:{items:ResultRow[];url
     <tbody>{items.map((item,i)=>{
       const hint=hints.find(h=>!dismissed.includes(h.source)&&h.source===item.code)
       const unknown=item.flag==='unknown'
+      const hasLimits=item.reference_range?.lower!=null&&item.reference_range.upper!=null
       const cell=(field:Selection['field'],label:string,value:string)=>edit?
         <button type="button" className="hv-cell" aria-label={'修改'+item.display_name+'的'+label+'，'+value}
           onClick={()=>edit({row:item,field})}>{value}</button>:value
       return <tr key={item.code+i}>
-        <th scope="row">{item.source_label||item.display_name} {item.editor&&<small>{item.editor.abbr}</small>}
+        <th scope="row">{item.source_label||item.display_name} {item.editor&&<small>{item.editor.observed_abbr||item.editor.abbr}</small>}
           {edit&&<button type="button" className="text-button hx-correct" onClick={()=>edit({row:item,field:'name'})}>修改</button>}
           {item.evidence?.quote && <EvidenceLocation evidence={item.evidence} imageUrl={url} pdf={pdf}/>}
           {hint&&edit&&<><button className="hv-cell" type="button" onClick={()=>edit({row:item,field:'unit',hint})}>按上次核对预填 {hint.abbr} · {hint.unit}</button><button className="text-button" type="button" onClick={()=>dismiss([...dismissed,hint.source])}>本次忽略</button></>}</th>
         <td data-label="结果">{cell('value','结果',item.editor?.value||String(item.value))}</td>
-        <td data-label="单位" className={!item.unit?'hv-missing':''}>{cell('unit','单位',item.unit||'! 缺单位')}</td>
-        <td data-label="参考范围" className={unknown?'hv-missing':''}>
-          {cell('range','参考范围',unknown?'! '+(item.range_note||'范围未读全'):rangeText(item.reference_range))}</td>
+        <td data-label="单位" className={!item.unit?'hv-missing':''}>
+          {cell('unit','单位',item.unit||(item.unit_suggestion?'放大后疑似 '+item.unit_suggestion+'，请核对':'! 缺单位'))}</td>
+        <td data-label="参考范围" className={unknown&&!hasLimits?'hv-missing':''}>
+          {cell('range','参考范围',unknown&&!hasLimits?'! '+(item.range_note||'范围未读全'):rangeText(item.reference_range))}</td>
         <td data-label="对照结果" className={item.reason?'hv-missing':item.flag==='high'||item.flag==='low'?'rv-mark':''}>
           {item.reason|| (unknown?'不判高低':flagText(item.flag))}</td>
       </tr>
@@ -58,6 +60,8 @@ export function ReportNotes({text,items=[]}:{text:string;items?:{original_text:s
   for(const item of items) if(item.original_text&&!notes.some(n=>n.includes(item.original_text)))notes.push(item.original_text)
   const split=lines.flatMap((line,i)=>{
     const next=lines[i+1]?.trim()
+    if(next&&/^(?:超声提示|影像提示|检查结论)\s*[:：]\s*\S/.test(line)
+      &&/^[左右双][\u4e00-\u9fff]{2,20}[。.]?$/.test(next))return ['相邻一行　'+next]
     if(!next||!/^\s*(?:超声提示|检查结论|门诊诊断|临床诊断|医嘱|处理|主诉|现病史)\s*[:：]\s*$/.test(line)||/[:：]/.test(next))return []
     return [line+' '+next]
   })
